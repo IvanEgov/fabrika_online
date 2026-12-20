@@ -1,32 +1,24 @@
-# React + TypeScript + Vite
+# 🏭 Fabrika Online
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Браузерная многопользовательская игра в жанре Action Tycoon с элементами RPG и MMO-экономики.
 
-Currently, two official plugins are available:
+## 🎮 Особенности
+- **Вид:** Top-down с гексагональной сеткой (Hex Grid).
+- **Геймплей:** Управление персонажем (point-and-click), добыча ресурсов, строительство зданий, логистика с роботами-курьерами.
+- **Мир:** Система островов с уникальными ресурсами и межостровной торговлей.
+- **Экономика:** Динамический мировой рынок, зависящий от спроса и предложения игроков.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 🛠 Технологический стек
+- **Клиент:** React 18 + TypeScript + Vite
+- **Игровой движок:** Phaser 3 (для рендера карты, персонажа и анимаций)
+- **Состояние:** Zustand
+- **База данных и бэкенд:** Firebase (Firestore, Auth, Hosting)
+- **Сетка:** honeycomb-grid (для гексагональных координат)
 
-## React Compiler
+## 🚀 Локальный запуск
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+1. Убедитесь, что у вас установлен [Node.js](https://nodejs.org/) (версия 18+).
+2. Клонируйте репозиторий:
+   ```bash
+   git clone https://github.com/IvanEgov/fabrika_online.git
+   cd fabrika_online
