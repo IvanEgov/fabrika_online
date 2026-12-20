@@ -1,89 +1,57 @@
-// Тип для квадратной сетки
-interface Coord {
-  x: number;
-  y: number;
-}
+import type { Coord } from './types';
+import { key, isOnIsland } from './grid';
 
-// 4 направления движения (вверх, вниз, влево, вправо)
-const DIRECTIONS: Coord[] = [
-  { x: 0, y: -1 },  // Вверх
-  { x: 0, y: 1 },   // Вниз
-  { x: -1, y: 0 },  // Ввлево
-  { x: 1, y: 0 }    // Вправо
+const DIRS: Coord[] = [
+    { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 },
 ];
 
-function coordKey(coord: Coord): string {
-  return `${coord.x},${coord.y}`;
+function dist(a: Coord, b: Coord): number {
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
-function distance(a: Coord, b: Coord): number {
-  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); // Манхэттенское расстояние
-}
+export function findPath(start: Coord, goal: Coord, blocked: Set<string>): Coord[] {
+    if (blocked.has(key(goal)) || !isOnIsland(goal.x, goal.y)) return [];
+    if (start.x === goal.x && start.y === goal.y) return [start];
 
-function isWalkable(coord: Coord, blockedCoords: Set<string>): boolean {
-  return !blockedCoords.has(coordKey(coord));
-}
+    const open = new Set<string>([key(start)]);
+    const from = new Map<string, Coord>();
+    const g = new Map<string, number>([[key(start), 0]]);
+    const f = new Map<string, number>([[key(start), dist(start, goal)]]);
 
-export function findPath(
-  start: Coord,
-  goal: Coord,
-  blockedCoords: Set<string> = new Set()
-): Coord[] {
-  if (!isWalkable(start, blockedCoords) || !isWalkable(goal, blockedCoords)) {
+    while (open.size > 0) {
+        let curKey = '';
+        let best = Infinity;
+        for (const k of open) {
+            const v = f.get(k) ?? Infinity;
+            if (v < best) { best = v; curKey = k; }
+        }
+        const parts = curKey.split(',');
+        const cur: Coord = { x: Number(parts[0]), y: Number(parts[1]) };
+
+        if (cur.x === goal.x && cur.y === goal.y) {
+            const path: Coord[] = [cur];
+            let k = curKey;
+            while (from.has(k)) {
+                const prev = from.get(k)!;
+                path.unshift(prev);
+                k = key(prev);
+            }
+            return path;
+        }
+
+        open.delete(curKey);
+        for (const d of DIRS) {
+            const n: Coord = { x: cur.x + d.x, y: cur.y + d.y };
+            const nk = key(n);
+            if (blocked.has(nk) || !isOnIsland(n.x, n.y)) continue;
+            const ng = (g.get(curKey) ?? Infinity) + 1;
+            if (ng < (g.get(nk) ?? Infinity)) {
+                from.set(nk, cur);
+                g.set(nk, ng);
+                f.set(nk, ng + dist(n, goal));
+                open.add(nk);
+            }
+        }
+    }
     return [];
-  }
-  if (start.x === goal.x && start.y === goal.y) {
-    return [start];
-  }
-
-  const openSet = new Set<string>([coordKey(start)]);
-  const cameFrom = new Map<string, Coord>();
-  const gScore = new Map<string, number>();
-  gScore.set(coordKey(start), 0);
-  const fScore = new Map<string, number>();
-  fScore.set(coordKey(start), distance(start, goal));
-
-  while (openSet.size > 0) {
-    let currentKey: string | null = null;
-    let lowestF = Infinity;
-    for (const key of openSet) {
-      const f = fScore.get(key) ?? Infinity;
-      if (f < lowestF) {
-        lowestF = f;
-        currentKey = key;
-      }
-    }
-    if (currentKey === null) break;
-
-    const [cx, cy] = currentKey.split(',').map(Number);
-    const current: Coord = { x: cx, y: cy };
-
-    if (current.x === goal.x && current.y === goal.y) {
-      const path: Coord[] = [current];
-      let walkKey = currentKey;
-      while (cameFrom.has(walkKey)) {
-        const prev = cameFrom.get(walkKey)!;
-        path.unshift(prev);
-        walkKey = coordKey(prev);
-      }
-      return path;
-    }
-
-    openSet.delete(currentKey);
-
-    for (const dir of DIRECTIONS) {
-      const neighbor: Coord = { x: current.x + dir.x, y: current.y + dir.y };
-      const neighborKey = coordKey(neighbor);
-      if (!isWalkable(neighbor, blockedCoords)) continue;
-
-      const tentativeG = (gScore.get(currentKey) ?? Infinity) + 1;
-      if (tentativeG < (gScore.get(neighborKey) ?? Infinity)) {
-        cameFrom.set(neighborKey, current);
-        gScore.set(neighborKey, tentativeG);
-        fScore.set(neighborKey, tentativeG + distance(neighbor, goal));
-        openSet.add(neighborKey);
-      }
-    }
-  }
-  return [];
 }
