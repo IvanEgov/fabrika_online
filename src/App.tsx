@@ -6,6 +6,8 @@ import { BuildPanel } from './components/BuildPanel';
 import { MarketPanel } from './components/MarketPanel';
 import { BuildingModal } from './components/BuildingModal';
 import { FlowModal } from './components/FlowModal';
+import { SkillsPanel } from './components/SkillsPanel';
+import { TechTree } from './components/TechTree';
 import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 
 export default function App() {
@@ -32,6 +34,8 @@ export default function App() {
             <MarketPanel />
             <BuildingModal />
             <FlowModal />
+            <SkillsPanel />
+            <TechTree />
             <WelcomeCard />
             <VictoryModal />
         </div>

@@ -1,12 +1,42 @@
 export type ResourceType = 'wood' | 'stone' | 'iron' | 'food' | 'water' | 'animal';
-export type ProductType = 'brick' | 'ingot' | 'tools';
+export type ProductType = 'brick' | 'ingot' | 'tools' | 'plank' | 'glass' | 'circuit';
 export type BoostType = 'boost_speed' | 'boost_yield' | 'boost_eff';
 export type ItemType = ResourceType | ProductType | BoostType;
-export type BuildingType = 'furnace' | 'store1' | 'warehouse' | 'store9' | 'smelter' | 'workshop' | 'megafurnace';
+export type BuildingType =
+    | 'furnace' | 'sawmill' | 'glassworks' | 'lab'
+    | 'store1' | 'warehouse' | 'store9'
+    | 'smelter' | 'workshop' | 'megafurnace';
 export type RobotKind = 'breaker' | 'hauler';
 export type PlayMode = 'move' | 'break';
 export type Dir = 'N' | 'E' | 'S' | 'W';
 export type Turn = 'left' | 'straight' | 'right';
+export type SkillKey = 'power' | 'speed' | 'logistics' | 'trade';
+
+export type TechId =
+    | 'logging' | 'masonry' | 'hydraulics'
+    | 'glassmaking' | 'mechanics' | 'logistics1'
+    | 'electronics' | 'geology' | 'trade1'
+    | 'automation' | 'industry' | 'megaproject';
+
+export interface Tech {
+    id: TechId;
+    name: string;
+    icon: string;
+    tier: number;
+    slot: number;
+    req: TechId[];
+    money: number;
+    cost: Partial<Record<ItemType, number>>;
+    ms: number;
+    desc: string;
+    effects: string[];
+}
+
+export interface Research {
+    id: TechId;
+    startedAt: number;
+    ms: number;
+}
 
 export type Tool =
     | { kind: 'build'; type: BuildingType }
@@ -17,12 +47,9 @@ export type Tool =
 
 export interface Coord { x: number; y: number; }
 
-export interface Belt {
-    dir: Dir;
-    item: ItemType | null;
-    stuck: number;
-    filter: ItemType | null;
-}
+export interface Skills { power: number; speed: number; logistics: number; trade: number; }
+
+export interface Belt { dir: Dir; item: ItemType | null; stuck: number; filter: ItemType | null; }
 
 export interface Splitter {
     dir: Dir;
@@ -74,7 +101,8 @@ export interface Stats {
 
 export type QuestKind =
     | 'break' | 'pickup' | 'build' | 'produce' | 'earn'
-    | 'breaker' | 'hauler' | 'boost' | 'belts' | 'exported' | 'stored' | 'level' | 'money';
+    | 'breaker' | 'hauler' | 'boost' | 'belts' | 'exported' | 'stored'
+    | 'radius' | 'techs' | 'level' | 'money';
 
 export interface Quest {
     id: string;

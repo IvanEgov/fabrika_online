@@ -9,8 +9,8 @@ function dist(a: Coord, b: Coord): number {
     return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
-export function findPath(start: Coord, goal: Coord, blocked: Set<string>): Coord[] {
-    if (blocked.has(key(goal)) || !isOnIsland(goal.x, goal.y)) return [];
+export function findPath(start: Coord, goal: Coord, blocked: Set<string>, radius: number): Coord[] {
+    if (blocked.has(key(goal)) || !isOnIsland(goal.x, goal.y, radius)) return [];
     if (start.x === goal.x && start.y === goal.y) return [start];
 
     const open = new Set<string>([key(start)]);
@@ -32,7 +32,8 @@ export function findPath(start: Coord, goal: Coord, blocked: Set<string>): Coord
             const path: Coord[] = [cur];
             let k = curKey;
             while (from.has(k)) {
-                const prev = from.get(k)!;
+                const prev = from.get(k);
+                if (!prev) break;
                 path.unshift(prev);
                 k = key(prev);
             }
@@ -43,7 +44,7 @@ export function findPath(start: Coord, goal: Coord, blocked: Set<string>): Coord
         for (const d of DIRS) {
             const n: Coord = { x: cur.x + d.x, y: cur.y + d.y };
             const nk = key(n);
-            if (blocked.has(nk) || !isOnIsland(n.x, n.y)) continue;
+            if (blocked.has(nk) || !isOnIsland(n.x, n.y, radius)) continue;
             const ng = (g.get(curKey) ?? Infinity) + 1;
             if (ng < (g.get(nk) ?? Infinity)) {
                 from.set(nk, cur);

@@ -2,15 +2,20 @@
 import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, SLOT_CAP } from '../game/config';
 import { recipeText, robotPrice } from '../game/economy';
 import { isStorage, slotCount, storageEnergy } from '../game/storage';
+import { techEffects, buildingTech, TECH_BY_ID } from '../game/techs';
 import { DIR_ARROW } from '../game/grid';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BuildingType, RobotKind } from '../game/types';
 
-const ORDER: BuildingType[] = ['furnace', 'smelter', 'workshop', 'megafurnace', 'store1', 'warehouse', 'store9'];
+const ORDER: BuildingType[] = [
+    'furnace', 'sawmill', 'smelter', 'glassworks', 'workshop', 'lab', 'megafurnace',
+    'store1', 'warehouse', 'store9',
+];
 
 export function BuildPanel() {
     const money = useGameStore((s) => s.money);
     const level = useGameStore((s) => s.level);
+    const techs = useGameStore((s) => s.techs);
     const tool = useGameStore((s) => s.tool);
     const setTool = useGameStore((s) => s.setTool);
     const buildings = useGameStore((s) => s.buildings);
@@ -20,31 +25,43 @@ export function BuildPanel() {
     const rotateBelt = useGameStore((s) => s.rotateBelt);
     const robots = useGameStore((s) => s.robots);
     const buyRobot = useGameStore((s) => s.buyRobot);
+    const setTechOpen = useGameStore((s) => s.setTechOpen);
     const kinds: RobotKind[] = ['breaker', 'hauler'];
     const flowLocked = level < BELT.unlockLevel;
     const beltCount = Object.keys(belts).length;
     const splitCount = Object.keys(splitters).length;
+    const eff = techEffects(techs);
 
     return (
         <div className="build-panel">
             {ORDER.map((t) => {
                 const cfg = BUILDINGS[t];
                 const r = RECIPES[t];
-                const locked = !!cfg.unlockLevel && level < cfg.unlockLevel;
+                const needTech = buildingTech(t);
+                const techLocked = !!needTech && !techs.includes(needTech);
+                const lvlLocked = !!cfg.unlockLevel && level < cfg.unlockLevel;
+                const locked = techLocked || lvlLocked;
                 const afford = money >= cfg.price;
                 const active = tool?.kind === 'build' && tool.type === t;
                 const count = buildings.filter((b) => b.type === t).length;
                 const store = isStorage(t);
+                const lockText = techLocked && needTech ? 'технология «' + TECH_BY_ID[needTech].name + '»' : 'ур. ' + cfg.unlockLevel;
                 return (
                     <button
                         key={t}
                         className={'build-btn' + (active ? ' active' : '') + (locked ? ' locked' : '') + (store ? ' store' : '')}
-                        disabled={locked || (!afford && !active)}
-                        title={locked ? 'Откроется на уровне ' + cfg.unlockLevel : store ? slotCount(t) + ' ячеек × ' + SLOT_CAP + ' шт · ⚡+' + storageEnergy(t) : r ? recipeText(r) : cfg.name}
-                        onClick={() => { unlockAudio(); setTool(active ? null : { kind: 'build', type: t }); }}
+                        disabled={(!afford && !active) || locked}
+                        title={locked ? 'Откроется: ' + lockText : store ? slotCount(t) + ' ячеек × ' + SLOT_CAP + ' шт · ⚡+' + storageEnergy(t) : r ? recipeText(r) : cfg.name}
+                        onClick={() => {
+                            unlockAudio();
+                            if (techLocked) { setTechOpen(true); sfx.open(); return; }
+                            setTool(active ? null : { kind: 'build', type: t });
+                        }}
                     >
                         <div className="build-name">{locked ? '🔒' : cfg.icon} {cfg.name}{count > 0 ? <span className="build-count">×{count}</span> : null}</div>
-                        <div className="build-meta">{locked ? 'ур. ' + cfg.unlockLevel : store ? slotCount(t) + '×' + SLOT_CAP + ' · 💰' + cfg.price : cfg.w + '×' + cfg.h + ' · 💰' + cfg.price}</div>
+                        <div className="build-meta">
+                            {locked ? lockText : store ? slotCount(t) + '×' + SLOT_CAP + ' · 💰' + cfg.price : cfg.w + '×' + cfg.h + ' · 💰' + cfg.price}
+                        </div>
                     </button>
                 );
             })}
@@ -92,7 +109,7 @@ export function BuildPanel() {
             {kinds.map((k) => {
                 const cfg = ROBOTS[k];
                 const count = robots.filter((r) => r.kind === k).length;
-                const max = count >= cfg.max;
+                const max = count >= cfg.max + eff.robotMaxBonus;
                 const price = robotPrice(k, count);
                 return (
                     <button
@@ -103,7 +120,7 @@ export function BuildPanel() {
                         onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}
                     >
                         <div className="build-name">{cfg.badge} {cfg.name}{count > 0 ? <span className="build-count">×{count}</span> : null}</div>
-                        <div className="build-meta">{max ? 'МАКС ' + cfg.max : '💰' + price}</div>
+                        <div className="build-meta">{max ? 'МАКС ' + (cfg.max + eff.robotMaxBonus) : '💰' + price}</div>
                     </button>
                 );
             })}

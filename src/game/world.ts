@@ -1,6 +1,6 @@
 import type { Belt, Building, Coord, Drop, ResourceNode, ResourceType, Splitter } from './types';
-import { MAP_RADIUS, RESOURCES, RESOURCE_TYPES, TERMINAL_CELL, DROP_TTL, NODE_TARGET } from './config';
-import { isOnIsland, key } from './grid';
+import { RESOURCES, RESOURCE_TYPES, TERMINAL_CELL, DROP_TTL, nodeTargetFor } from './config';
+import { isOnIsland, islandHalfWidth, key } from './grid';
 import { footprint } from './buildings';
 
 let seq = 0;
@@ -9,12 +9,10 @@ function uid(prefix: string): string {
     return prefix + Date.now().toString(36) + seq.toString(36) + Math.floor(Math.random() * 1296).toString(36);
 }
 
-export function occupied(nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>): Set<string> {
+const AROUND: Coord[] = [{ x: 0, y: 1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
+
+function taken(nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>): Set<string> {
     const set = new Set<string>();
-    set.add(key(TERMINAL_CELL));
-    for (const d of [{ x: 0, y: 1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }]) {
-        set.add(key({ x: TERMINAL_CELL.x + d.x, y: TERMINAL_CELL.y + d.y }));
-    }
     for (const b of buildings) for (const c of footprint(b.type, b.x, b.y)) set.add(key(c));
     for (const n of nodes) set.add(key(n));
     for (const k of Object.keys(belts)) set.add(k);
@@ -22,16 +20,32 @@ export function occupied(nodes: ResourceNode[], buildings: Building[], belts: Re
     return set;
 }
 
-export function freeCells(nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>, player: Coord): Coord[] {
-    const taken = occupied(nodes, buildings, belts, splitters);
-    taken.add(key(player));
+export function occupied(nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>): Set<string> {
+    const set = taken(nodes, buildings, belts, splitters);
+    set.add(key(TERMINAL_CELL));
+    for (const d of AROUND) set.add(key({ x: TERMINAL_CELL.x + d.x, y: TERMINAL_CELL.y + d.y }));
+    return set;
+}
+
+export function buildBlocked(nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>): Set<string> {
+    const set = taken(nodes, buildings, belts, splitters);
+    set.add(key(TERMINAL_CELL));
+    return set;
+}
+
+export function freeCells(
+    nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>,
+    splitters: Record<string, Splitter>, player: Coord, radius: number,
+): Coord[] {
+    const busy = occupied(nodes, buildings, belts, splitters);
+    busy.add(key(player));
     const out: Coord[] = [];
-    const halfWidth = Math.ceil(MAP_RADIUS * Math.sqrt(3) / 2);
+    const halfWidth = islandHalfWidth(radius);
     for (let x = -halfWidth; x <= halfWidth; x++) {
-        for (let y = -MAP_RADIUS; y <= MAP_RADIUS; y++) {
-            if (!isOnIsland(x, y)) continue;
+        for (let y = -radius; y <= radius; y++) {
+            if (!isOnIsland(x, y, radius)) continue;
             if (Math.sqrt(x * x + y * y) <= 2) continue;
-            if (taken.has(key({ x, y }))) continue;
+            if (busy.has(key({ x, y }))) continue;
             out.push({ x, y });
         }
     }
@@ -46,27 +60,35 @@ function pickType(): ResourceType {
     return 'wood';
 }
 
-export function spawnNode(nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>, player: Coord): ResourceNode | null {
-    if (nodes.length >= NODE_TARGET) return null;
-    const cells = freeCells(nodes, buildings, belts, splitters, player);
+export function spawnNode(
+    nodes: ResourceNode[], buildings: Building[], belts: Record<string, Belt>,
+    splitters: Record<string, Splitter>, player: Coord, radius: number, hpDelta = 0,
+): ResourceNode | null {
+    if (nodes.length >= nodeTargetFor(radius)) return null;
+    const cells = freeCells(nodes, buildings, belts, splitters, player, radius);
     if (cells.length === 0) return null;
     const c = cells[Math.floor(Math.random() * cells.length)];
     const type = pickType();
-    return { id: uid('n'), type, x: c.x, y: c.y, hp: RESOURCES[type].hp, maxHp: RESOURCES[type].hp };
+    const hp = Math.max(1, RESOURCES[type].hp + hpDelta);
+    return { id: uid('n'), type, x: c.x, y: c.y, hp, maxHp: hp };
 }
 
-export function initialNodes(buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>, player: Coord): ResourceNode[] {
+export function initialNodes(
+    buildings: Building[], belts: Record<string, Belt>, splitters: Record<string, Splitter>,
+    player: Coord, radius: number,
+): ResourceNode[] {
     const list: ResourceNode[] = [];
-    for (let i = 0; i < NODE_TARGET; i++) {
-        const n = spawnNode(list, buildings, belts, splitters, player);
+    const target = nodeTargetFor(radius);
+    for (let i = 0; i < target; i++) {
+        const n = spawnNode(list, buildings, belts, splitters, player, radius);
         if (!n) break;
         list.push(n);
     }
     return list;
 }
 
-export function makeDrops(node: ResourceNode, now: number): Drop[] {
-    const count = RESOURCES[node.type].drops;
+export function makeDrops(node: ResourceNode, now: number, bonus = 0): Drop[] {
+    const count = RESOURCES[node.type].drops + bonus;
     const out: Drop[] = [];
     for (let i = 0; i < count; i++) {
         const a = (Math.PI * 2 * i) / count + Math.random() * 0.8;

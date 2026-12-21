@@ -1,14 +1,14 @@
-﻿import type { Belt, Building, Drop, ItemType, Quest, Recipe, ResourceNode, Splitter, Stats, Coord, RobotKind } from './types';
+﻿import type { Belt, Building, Drop, ItemType, Quest, Recipe, ResourceNode, Splitter, Stats, Coord, RobotKind, TechId } from './types';
 import {
-    ITEMS, RECIPES, ENERGY_REGEN_MS, BASE_MAX_ENERGY, MARKET_SPREAD,
+    ITEMS, RECIPES, ENERGY_REGEN_MS, BASE_MAX_ENERGY,
     ROBOTS, BUFFER_CAP, NODE_SPAWN_MS, BELT,
 } from './config';
 import { spawnNode } from './world';
-import { key } from './grid';
 import { footprint } from './buildings';
 import { isStorage, storageEnergy, storeAccepts, slotsOf, storedTotal } from './storage';
 import { networkStep } from './flowNetwork';
 import type { FlowWork } from './flowNetwork';
+import { techEffects } from './techs';
 
 export interface EconomyState {
     money: number;
@@ -17,6 +17,8 @@ export interface EconomyState {
     belts: Record<string, Belt>;
     splitters: Record<string, Splitter>;
     beltPhase: number;
+    islandRadius: number;
+    techs: TechId[];
     nodes: ResourceNode[];
     drops: Drop[];
     playerCell: Coord;
@@ -37,10 +39,13 @@ export type TickEvent =
     | { kind: 'expired'; dropIds: string[] }
     | { kind: 'exported'; item: ItemType; count: number }
     | { kind: 'stored'; count: number }
+    | { kind: 'researched'; id: TechId }
     | { kind: 'levelup'; level: number };
 
 export function xpNeed(level: number): number { return level * 100; }
-export function sellBonus(level: number): number { return 1 + (level - 1) * 0.05; }
+export function sellBonus(level: number, trade: number, techMul = 1): number {
+    return (1 + (level - 1) * 0.05 + trade * 0.04) * techMul;
+}
 export function robotPrice(kind: RobotKind, count: number): number {
     const c = ROBOTS[kind];
     return Math.round(c.basePrice * Math.pow(c.growth, count));
@@ -48,13 +53,15 @@ export function robotPrice(kind: RobotKind, count: number): number {
 export function rushCost(b: Building, now: number): number {
     return Math.max(10, Math.ceil(Math.max(0, b.startedAt + b.buildMs - now) / 1000) * 2);
 }
-export function maxEnergy(buildings: Building[], now: number): number {
-    let m = BASE_MAX_ENERGY;
+export function maxEnergy(buildings: Building[], now: number, bonus = 0): number {
+    let m = BASE_MAX_ENERGY + bonus;
     for (const b of buildings) if (isStorage(b.type) && now >= b.startedAt + b.buildMs) m += storageEnergy(b.type);
     return m;
 }
 export function unitPrice(mult: number, item: ItemType): number { return Math.max(1, Math.round(ITEMS[item].basePrice * mult)); }
-export function buyUnitPrice(mult: number, item: ItemType): number { return Math.max(1, Math.round(ITEMS[item].basePrice * mult * MARKET_SPREAD)); }
+export function buyUnitPrice(mult: number, item: ItemType, spread: number): number {
+    return Math.max(1, Math.round(ITEMS[item].basePrice * mult * spread));
+}
 export function clampMult(m: number): number { return Math.max(0.35, Math.min(2.5, m)); }
 
 export function has(buf: Partial<Record<ItemType, number>>, need: Partial<Record<ItemType, number>>): boolean {
@@ -88,7 +95,10 @@ export function acceptsItem(b: Building, item: ItemType): boolean {
 
 export function questProgress(
     q: Quest,
-    s: { stats: Stats; buildings: Building[]; belts: Record<string, Belt>; robots: { kind: RobotKind }[]; level: number; money: number },
+    s: {
+        stats: Stats; buildings: Building[]; belts: Record<string, Belt>;
+        robots: { kind: RobotKind }[]; level: number; money: number; islandRadius: number; techs: TechId[];
+    },
     now: number,
 ): number {
     switch (q.kind) {
@@ -103,6 +113,8 @@ export function questProgress(
         case 'belts': return Object.keys(s.belts).length;
         case 'exported': return s.stats.exported;
         case 'stored': return Object.values(storedTotal(s.buildings)).reduce((a, b) => a + b, 0);
+        case 'radius': return s.islandRadius;
+        case 'techs': return s.techs.length;
         case 'level': return s.level;
         case 'money': return s.money;
     }
@@ -111,13 +123,16 @@ export function questProgress(
 export function tick(s: EconomyState, now: number): { patch: Partial<EconomyState> | null; events: TickEvent[] } {
     const events: TickEvent[] = [];
     let changed = false;
+    const eff = techEffects(s.techs);
 
     const buildings = s.buildings.map((b) => ({ ...b, slots: b.slots ? b.slots.map((x) => ({ ...x })) : undefined }));
     const inventory = { ...s.inventory };
     let belts: Record<string, Belt> = {};
     for (const k of Object.keys(s.belts)) belts[k] = { ...s.belts[k] };
     let splitters: Record<string, Splitter> = {};
-    for (const k of Object.keys(s.splitters)) splitters[k] = { ...s.splitters[k], outFilters: { ...s.splitters[k].outFilters }, priority: [...s.splitters[k].priority] };
+    for (const k of Object.keys(s.splitters)) {
+        splitters[k] = { ...s.splitters[k], outFilters: { ...s.splitters[k].outFilters }, priority: [...s.splitters[k].priority] };
+    }
     const work: FlowWork = { buildings, belts, splitters, inventory };
 
     for (const b of buildings) {
@@ -128,11 +143,12 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         }
     }
 
-    const maxE = maxEnergy(buildings, now);
+    const maxE = maxEnergy(buildings, now, eff.maxEnergyBonus);
+    const regenMs = ENERGY_REGEN_MS * eff.energyRegenMul;
     let energy = s.energy;
     let lastEnergyAt = s.lastEnergyAt;
     if (energy < maxE) {
-        while (now - lastEnergyAt >= ENERGY_REGEN_MS && energy < maxE) { energy++; lastEnergyAt += ENERGY_REGEN_MS; changed = true; }
+        while (now - lastEnergyAt >= regenMs && energy < maxE) { energy++; lastEnergyAt += regenMs; changed = true; }
     }
 
     let xp = s.xp;
@@ -141,7 +157,7 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
     for (const b of buildings) {
         const recipe = RECIPES[b.type];
         if (!recipe || now < b.startedAt + b.buildMs) continue;
-        const ms = recipe.ms / speedOf(b);
+        const ms = recipe.ms / (speedOf(b) * eff.prodSpeed);
         const ecost = energyCost(b, recipe);
         const extra = yieldBonus(b);
         const start = (at: number) => {
@@ -165,9 +181,10 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
     }
 
     let beltPhase = s.beltPhase;
+    const tickMs = BELT.tickMs / eff.beltSpeed;
     const flowCount = Object.keys(work.belts).length + Object.keys(work.splitters).length;
-    if (flowCount > 0 && now - beltPhase >= BELT.tickMs) {
-        const steps = Math.min(BELT.maxCatchUp, Math.floor((now - beltPhase) / BELT.tickMs));
+    if (flowCount > 0 && now - beltPhase >= tickMs) {
+        const steps = Math.min(BELT.maxCatchUp, Math.floor((now - beltPhase) / tickMs));
         for (let i = 0; i < steps; i++) {
             const r = networkStep(work, now);
             if (r.exported > 0) events.push({ kind: 'exported', item: r.exportItem, count: r.exported });
@@ -184,7 +201,7 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
     let nodes = s.nodes;
     let nextSpawnAt = s.nextSpawnAt;
     if (now >= nextSpawnAt) {
-        const n = spawnNode(nodes, buildings, belts, splitters, s.playerCell);
+        const n = spawnNode(nodes, buildings, belts, splitters, s.playerCell, s.islandRadius, eff.hpDelta);
         nextSpawnAt = now + NODE_SPAWN_MS;
         changed = true;
         if (n) { nodes = [...nodes, n]; events.push({ kind: 'spawned', node: n }); }

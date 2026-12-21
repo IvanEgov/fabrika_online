@@ -1,12 +1,16 @@
 ﻿import type { Coord, Dir, Turn } from './types';
-import { TILE_SIZE, MAP_RADIUS } from './config';
+import { TILE_SIZE } from './config';
 
-export function isOnIsland(x: number, y: number): boolean {
+export function isOnIsland(x: number, y: number, radius: number): boolean {
     const ax = Math.abs(x);
     const ay = Math.abs(y);
-    const halfWidth = MAP_RADIUS * Math.sqrt(3) / 2;
-    if (ay <= MAP_RADIUS / 2) return ax <= halfWidth;
-    return ax <= (MAP_RADIUS - ay) * Math.sqrt(3);
+    const halfWidth = radius * Math.sqrt(3) / 2;
+    if (ay <= radius / 2) return ax <= halfWidth;
+    return ax <= (radius - ay) * Math.sqrt(3);
+}
+
+export function islandHalfWidth(radius: number): number {
+    return Math.ceil(radius * Math.sqrt(3) / 2);
 }
 
 export function key(c: Coord): string { return c.x + ',' + c.y; }

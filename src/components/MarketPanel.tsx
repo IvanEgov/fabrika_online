@@ -2,6 +2,7 @@
 import { useGameStore } from '../state/store';
 import { ITEMS, TRADE_ITEMS, ENERGY_PACK } from '../game/config';
 import { unitPrice, buyUnitPrice, maxEnergy, sellBonus } from '../game/economy';
+import { techEffects } from '../game/techs';
 import { sfx, unlockAudio } from '../game/sound';
 import type { ItemType } from '../game/types';
 
@@ -21,6 +22,8 @@ export function MarketPanel() {
     const inventory = useGameStore((s) => s.inventory);
     const market = useGameStore((s) => s.market);
     const level = useGameStore((s) => s.level);
+    const skills = useGameStore((s) => s.skills);
+    const techs = useGameStore((s) => s.techs);
     const energy = useGameStore((s) => s.energy);
     const buildings = useGameStore((s) => s.buildings);
     const sell = useGameStore((s) => s.sell);
@@ -37,8 +40,9 @@ export function MarketPanel() {
 
     if (!open) return null;
 
-    const maxE = maxEnergy(buildings, Date.now());
-    const bonus = Math.round((sellBonus(level) - 1) * 100);
+    const eff = techEffects(techs);
+    const maxE = maxEnergy(buildings, Date.now(), eff.maxEnergyBonus);
+    const bonus = Math.round((sellBonus(level, skills.trade, eff.sellMul) - 1) * 100);
     const pop = (text: string) => {
         const id = ++popId;
         setPops((p) => [...p, { id, text }]);
@@ -51,7 +55,7 @@ export function MarketPanel() {
     };
     const doBuy = (it: ItemType, n: number) => {
         unlockAudio();
-        if (buy(it, n)) { sfx.buy(); pop('−' + buyUnitPrice(market[it], it) * n + ' 💰'); } else sfx.error();
+        if (buy(it, n)) { sfx.buy(); pop('−' + buyUnitPrice(market[it], it, eff.spread) * n + ' 💰'); } else sfx.error();
     };
 
     return (
@@ -60,7 +64,7 @@ export function MarketPanel() {
                 <div className="market-head">
                     <div>
                         <div className="market-title">📡 МИРОВОЙ РЫНОК</div>
-                        <div className="market-sub">Бонус уровня +{bonus}% · цены реагируют на сделки</div>
+                        <div className="market-sub">Бонус уровня, навыка и технологий +{bonus}% · спред покупки ×{eff.spread.toFixed(2)}</div>
                     </div>
                     <div className="market-money">
                         💰 {money.toLocaleString('ru-RU')}
@@ -103,7 +107,7 @@ export function MarketPanel() {
                         <div className="market-col-title buy">Купить</div>
                         <div className="market-list">
                             {TRADE_ITEMS.map((it) => {
-                                const price = buyUnitPrice(market[it], it);
+                                const price = buyUnitPrice(market[it], it, eff.spread);
                                 return (
                                     <div key={it} className="market-row">
                                         <span className="market-item">{ITEMS[it].icon} {ITEMS[it].name}</span>
@@ -119,7 +123,7 @@ export function MarketPanel() {
                         </div>
                     </div>
                 </div>
-                <div className="market-foot">Бусты ставятся внутрь здания · Esc — закрыть</div>
+                <div className="market-foot">Микросхемы 💠 и инструменты 🛠️ дороже всего — они нужны для технологий · Esc — закрыть</div>
             </div>
         </div>
     );

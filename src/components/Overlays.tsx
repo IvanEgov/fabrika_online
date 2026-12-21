@@ -2,6 +2,8 @@
 import { useGameStore } from '../state/store';
 import { QUESTS } from '../game/config';
 import { questProgress } from '../game/economy';
+import { totalSpent } from '../game/skills';
+import { TECHS } from '../game/techs';
 import { unlockAudio, sfx } from '../game/sound';
 
 export function QuestCard() {
@@ -12,6 +14,8 @@ export function QuestCard() {
     const robots = useGameStore((s) => s.robots);
     const level = useGameStore((s) => s.level);
     const money = useGameStore((s) => s.money);
+    const islandRadius = useGameStore((s) => s.islandRadius);
+    const techs = useGameStore((s) => s.techs);
     const claimQuest = useGameStore((s) => s.claimQuest);
     const [now, setNow] = useState(Date.now());
 
@@ -26,14 +30,14 @@ export function QuestCard() {
                 <span className="quest-trophy">🏆</span>
                 <div>
                     <div className="quest-title">ПОБЕДА</div>
-                    <div className="quest-sub">Свободная игра — расширяй империю</div>
+                    <div className="quest-sub">Мегапроект завершён — свободная игра</div>
                 </div>
             </div>
         );
     }
 
     const q = QUESTS[questIndex];
-    const cur = Math.min(q.target, questProgress(q, { stats, buildings, belts, robots, level, money }, now));
+    const cur = Math.min(q.target, questProgress(q, { stats, buildings, belts, robots, level, money, islandRadius, techs }, now));
     const done = cur >= q.target;
 
     return (
@@ -64,14 +68,14 @@ export function WelcomeCard() {
         <div className="modal-scrim">
             <div className="welcome-card">
                 <div className="welcome-title">🏭 FABRIKA <span>ONLINE</span></div>
-                <div className="welcome-sub">Ломай. Храни. Автоматизируй. Владей рынком.</div>
+                <div className="welcome-sub">Ломай. Храни. Автоматизируй. Изобретай.</div>
                 <div className="welcome-lines">
                     <div>🖱️ <b>Движение</b> — ЛКМ по земле · персонаж смотрит за мышкой</div>
                     <div>⛏️ <b>Разрушение</b> — ПКМ по узлу (или E): ресурс <b>высыпается</b> на землю</div>
                     <div>📦 <b>Склады</b>: 🧰 1 ячейка · 📦 4 · 🏬 9 — по <b>100 шт</b>, тип ячейки назначается</div>
-                    <div>🤖 <b>Носильщики</b> кладут на склад, разносят по цехам; нет места — груз лежит на земле</div>
-                    <div>🔗 <b>Ленты</b> (ур.2) — тяни мышкой, <b>F</b> поворот: цех → склад или → 📡 рынок</div>
-                    <div>🏭 Клик по зданию — <b>войти внутрь</b>: ячейки, фильтры, бусты</div>
+                    <div>🔗 <b>Ленты и 🔀 тройники</b> (ур.2) — тяни мышкой, <b>F</b> поворот, клик — фильтр</div>
+                    <div>🔬 <b>Дерево исследований</b> — технологии стоят монет <b>и материалов</b>: построй цепочку, довези товар</div>
+                    <div>🎓 Навыки за уровни · 🗺 расширение острова · 🏆 финал — Мегапроект</div>
                 </div>
                 <button className="welcome-go" onClick={() => { unlockAudio(); sfx.open(); dismiss(); }}>Вперёд!</button>
             </div>
@@ -88,6 +92,9 @@ export function VictoryModal() {
     const stats = useGameStore((s) => s.stats);
     const money = useGameStore((s) => s.money);
     const level = useGameStore((s) => s.level);
+    const skills = useGameStore((s) => s.skills);
+    const techs = useGameStore((s) => s.techs);
+    const islandRadius = useGameStore((s) => s.islandRadius);
     const reset = useGameStore((s) => s.reset);
     const open = questIndex >= QUESTS.length && !seen;
 
@@ -109,14 +116,17 @@ export function VictoryModal() {
                     ))}
                 </div>
                 <div className="victory-cup">🏆</div>
-                <div className="victory-title">ИМПЕРИЯ ПОСТРОЕНА</div>
-                <div className="victory-sub">Склады полны, ленты гудят, рынок твой.</div>
+                <div className="victory-title">МЕГАПРОЕКТ ЗАВЕРШЁН</div>
+                <div className="victory-sub">Все технологии изучены. Фабрика работает без тебя.</div>
                 <div className="victory-stats">
                     <div><b>{money.toLocaleString('ru-RU')}</b><span>💰 капитал</span></div>
                     <div><b>{level}</b><span>⭐ уровень</span></div>
-                    <div><b>{stats.broken}</b><span>💥 разрушено</span></div>
-                    <div><b>{stats.stored}</b><span>📦 на склады</span></div>
+                    <div><b>{techs.length}/{TECHS.length}</b><span>🔬 технологий</span></div>
+                    <div><b>{islandRadius}</b><span>🗺 радиус</span></div>
+                    <div><b>{totalSpent(skills)}</b><span>🎓 навыков</span></div>
                     <div><b>{produced}</b><span>🏭 произведено</span></div>
+                    <div><b>{stats.exported}</b><span>📡 по ленте</span></div>
+                    <div><b>{stats.broken}</b><span>💥 разрушено</span></div>
                     <div><b>{time}</b><span>⏱️ время</span></div>
                 </div>
                 <div className="victory-actions">

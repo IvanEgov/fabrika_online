@@ -1,22 +1,25 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
-    Belt, Building, BuildingType, BoostType, Coord, Dir, Drop, ItemType, PlayMode,
-    ResourceType, Robot, RobotKind, ResourceNode, Splitter, Stats, StoreSlot, Tool, Turn,
+    Belt, Building, BuildingType, BoostType, Coord, Dir, Drop, ItemType, PlayMode, Research,
+    ResourceType, Robot, RobotKind, ResourceNode, Skills, SkillKey, Splitter, Stats, TechId, Tool, Turn,
 } from '../game/types';
 import {
     BUILDINGS, ALL_ITEMS, ENERGY_PACK, BASE_MAX_ENERGY, QUESTS, ROBOTS, RECIPES, BUFFER_CAP,
-    BOOST_SLOTS, NODE_SPAWN_MS, DROP_CAP, DROP_TTL, TERMINAL_CELL, BELT, SPLITTER, DEMOLISH_REFUND, SLOT_CAP,
+    BOOST_SLOTS, NODE_SPAWN_MS, DROP_CAP, DROP_TTL, TERMINAL_CELL, BELT, SPLITTER, DEMOLISH_REFUND,
+    SLOT_CAP, MAP_RADIUS, SKILL_POINT_PER_LEVEL, SKILL_MAX, RESPEC_COST,
 } from '../game/config';
 import type { TickEvent } from '../game/economy';
 import {
     tick as economyTick, unitPrice, buyUnitPrice, clampMult, maxEnergy, sellBonus, xpNeed,
     robotPrice, rushCost, questProgress,
 } from '../game/economy';
-import { initialNodes, makeDrops, occupied } from '../game/world';
+import { initialNodes, makeDrops, buildBlocked, spawnNode } from '../game/world';
 import { footprint } from '../game/buildings';
 import { key, rotateDir } from '../game/grid';
-import { isStorage, emptySlots, slotsOf, storeAdd, storeTake, slotRoom } from '../game/storage';
+import { isStorage, emptySlots, slotsOf, storeAdd, storeTake, slotRoom, storedTotal } from '../game/storage';
+import { emptySkills, expansionCost, canExpand, nextRadius, totalSpent } from '../game/skills';
+import { TECH_BY_ID, techEffects, techReady, buildingTech } from '../game/techs';
 
 interface GameState {
     money: number;
@@ -26,6 +29,11 @@ interface GameState {
     splitters: Record<string, Splitter>;
     beltPhase: number;
     beltDir: Dir;
+    islandRadius: number;
+    skills: Skills;
+    skillPoints: number;
+    techs: TechId[];
+    research: Research | null;
     nodes: ResourceNode[];
     drops: Drop[];
     robots: Robot[];
@@ -46,6 +54,8 @@ interface GameState {
     marketRequest: number;
     insideId: string | null;
     flowCell: string | null;
+    skillsOpen: boolean;
+    techOpen: boolean;
     mode: PlayMode;
     muted: boolean;
     speed: 1 | 2;
@@ -62,6 +72,12 @@ interface GameState {
     setSplitterFilter: (k: string, filter: ItemType | null) => void;
     setSplitterOut: (k: string, turn: Turn, filter: ItemType | null) => void;
     moveSplitterPriority: (k: string, turn: Turn, delta: number) => void;
+    expandIsland: () => boolean;
+    spendSkill: (key: SkillKey) => boolean;
+    respecSkills: () => boolean;
+    setSkillsOpen: (v: boolean) => void;
+    setTechOpen: (v: boolean) => void;
+    startResearch: (id: TechId) => boolean;
     demolishAt: (x: number, y: number) => { kind: 'belt' | 'splitter' | 'building'; refund: number } | null;
     hitNode: (id: string, dmg: number) => { destroyed: boolean; drops: Drop[]; type: ResourceType | null };
     pickDropsAt: (x: number, y: number, cap: number) => Drop[];
@@ -97,6 +113,10 @@ interface GameState {
 
 let dropSeq = 0;
 
+function finite(n: unknown, fallback: number): number {
+    return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+}
+
 function fresh() {
     const now = Date.now();
     const inventory = {} as Record<ItemType, number>;
@@ -109,24 +129,98 @@ function fresh() {
     const splitters: Record<string, Splitter> = {};
     return {
         money: 1000, inventory, buildings: [] as Building[], belts, splitters, beltPhase: now, beltDir: 'E' as Dir,
-        nodes: initialNodes([], belts, splitters, playerCell), drops: [] as Drop[], robots: [] as Robot[],
+        islandRadius: MAP_RADIUS, skills: emptySkills(), skillPoints: 0,
+        techs: [] as TechId[], research: null as Research | null,
+        nodes: initialNodes([], belts, splitters, playerCell, MAP_RADIUS), drops: [] as Drop[], robots: [] as Robot[],
         playerCell, nextSpawnAt: now + NODE_SPAWN_MS,
         energy: BASE_MAX_ENERGY, lastEnergyAt: now, market, xp: 0, level: 1, lastTickAt: now,
         questIndex: 0,
         stats: { broken: 0, picked: 0, delivered: 0, exported: 0, stored: 0, produced, earned: 0, startedAt: now } as Stats,
         tutorialSeen: false, victorySeen: false,
-        tool: null as Tool, marketOpen: false, insideId: null as string | null, flowCell: null as string | null,
+        tool: null as Tool, marketOpen: false, insideId: null as string | null,
+        flowCell: null as string | null, skillsOpen: false, techOpen: false,
         mode: 'move' as PlayMode,
     };
 }
 
-function levelUps(xp: number, level: number): { xp: number; level: number; events: TickEvent[] } {
-    const events: TickEvent[] = [];
-    while (xp >= xpNeed(level)) { xp -= xpNeed(level); level++; events.push({ kind: 'levelup', level }); }
-    return { xp, level, events };
+// Дозаполняет старые сейвы новыми предметами и чинит любые не-числа
+function normalizePersisted(p: Partial<GameState>): Partial<GameState> {
+    const inventory = { ...(p.inventory ?? {}) } as Record<ItemType, number>;
+    const market = { ...(p.market ?? {}) } as Record<ItemType, number>;
+    for (const it of ALL_ITEMS) {
+        inventory[it] = finite(inventory[it], 0);
+        market[it] = finite(market[it], 1);
+    }
+    p.inventory = inventory;
+    p.market = market;
+
+    const raw = (p.stats ?? {}) as Partial<Stats>;
+    const produced = { ...(raw.produced ?? {}) } as Record<ItemType, number>;
+    for (const it of ALL_ITEMS) produced[it] = finite(produced[it], 0);
+    p.stats = {
+        broken: finite(raw.broken, 0),
+        picked: finite(raw.picked, 0),
+        delivered: finite(raw.delivered, 0),
+        exported: finite(raw.exported, 0),
+        stored: finite(raw.stored, 0),
+        earned: finite(raw.earned, 0),
+        startedAt: finite(raw.startedAt, Date.now()),
+        produced,
+    } as Stats;
+
+    p.money = finite(p.money, 1000);
+    p.xp = finite(p.xp, 0);
+    p.level = Math.max(1, finite(p.level, 1));
+    p.energy = finite(p.energy, BASE_MAX_ENERGY);
+    p.lastEnergyAt = finite(p.lastEnergyAt, Date.now());
+    p.lastTickAt = finite(p.lastTickAt, Date.now());
+    p.beltPhase = finite(p.beltPhase, Date.now());
+    p.nextSpawnAt = finite(p.nextSpawnAt, Date.now());
+    p.islandRadius = finite(p.islandRadius, MAP_RADIUS);
+    p.questIndex = finite(p.questIndex, 0);
+    p.skillPoints = finite(p.skillPoints, 0);
+
+    if (!p.skills) p.skills = emptySkills();
+    if (!p.techs) p.techs = [];
+    if (p.research === undefined) p.research = null;
+    if (!p.belts) p.belts = {};
+    if (!p.splitters) p.splitters = {};
+    if (!p.buildings) p.buildings = [];
+    if (!p.nodes) p.nodes = [];
+    if (!p.drops) p.drops = [];
+    if (!p.robots) p.robots = [];
+    if (!p.playerCell) p.playerCell = { x: 0, y: 0 };
+
+    for (const k of Object.keys(p.belts)) {
+        const b = p.belts[k];
+        if (b.filter === undefined) p.belts[k] = { ...b, filter: null };
+    }
+    p.buildings = p.buildings.map((b) =>
+        isStorage(b.type) && (!b.slots || b.slots.length === 0) ? { ...b, slots: emptySlots(b.type) } : b,
+    );
+    return p;
 }
+
+function levelUps(xp: number, level: number, points: number): { xp: number; level: number; points: number; events: TickEvent[] } {
+    const events: TickEvent[] = [];
+    while (xp >= xpNeed(level)) {
+        xp -= xpNeed(level);
+        level++;
+        points += SKILL_POINT_PER_LEVEL;
+        events.push({ kind: 'levelup', level });
+    }
+    return { xp, level, points, events };
+}
+
 function inFootprint(b: Building, x: number, y: number): boolean {
     return footprint(b.type, b.x, b.y).some((c) => c.x === x && c.y === y);
+}
+
+export function availableOf(s: { inventory: Record<ItemType, number>; buildings: Building[] }): Record<ItemType, number> {
+    const stored = storedTotal(s.buildings);
+    const out = {} as Record<ItemType, number>;
+    for (const it of ALL_ITEMS) out[it] = (s.inventory[it] ?? 0) + (stored[it] ?? 0);
+    return out;
 }
 
 export const useGameStore = create<GameState>()(
@@ -151,7 +245,7 @@ export const useGameStore = create<GameState>()(
                     return true;
                 }
                 if (s.money < BELT.price) return false;
-                if (occupied(s.nodes, s.buildings, s.belts, s.splitters).has(k)) return false;
+                if (buildBlocked(s.nodes, s.buildings, s.belts, s.splitters).has(k)) return false;
                 if (s.playerCell.x === x && s.playerCell.y === y) return false;
                 set({ money: s.money - BELT.price, belts: { ...s.belts, [k]: { dir, item: null, stuck: 0, filter: null } } });
                 return true;
@@ -163,7 +257,7 @@ export const useGameStore = create<GameState>()(
                 const k = key({ x, y });
                 if (s.splitters[k]) return false;
                 if (s.money < SPLITTER.price) return false;
-                if (occupied(s.nodes, s.buildings, s.belts, s.splitters).has(k)) return false;
+                if (buildBlocked(s.nodes, s.buildings, s.belts, s.splitters).has(k)) return false;
                 if (s.playerCell.x === x && s.playerCell.y === y) return false;
                 const sp: Splitter = {
                     dir: s.beltDir, item: null, stuck: 0, filter: null,
@@ -222,6 +316,78 @@ export const useGameStore = create<GameState>()(
                 set({ splitters: { ...s.splitters, [k]: { ...sp, priority: arr } } });
             },
 
+            expandIsland: () => {
+                const s = get();
+                if (!canExpand(s.islandRadius)) return false;
+                const cost = expansionCost(s.islandRadius);
+                if (s.money < cost) return false;
+                const radius = nextRadius(s.islandRadius);
+                const eff = techEffects(s.techs);
+                let nodes = s.nodes;
+                for (let i = 0; i < 10; i++) {
+                    const n = spawnNode(nodes, s.buildings, s.belts, s.splitters, s.playerCell, radius, eff.hpDelta);
+                    if (!n) break;
+                    nodes = [...nodes, n];
+                }
+                const lv = levelUps(s.xp + 60, s.level, s.skillPoints);
+                set({ money: s.money - cost, islandRadius: radius, nodes, xp: lv.xp, level: lv.level, skillPoints: lv.points });
+                return true;
+            },
+
+            spendSkill: (skill) => {
+                const s = get();
+                if (s.skillPoints <= 0) return false;
+                if (s.skills[skill] >= SKILL_MAX) return false;
+                set({ skills: { ...s.skills, [skill]: s.skills[skill] + 1 }, skillPoints: s.skillPoints - 1 });
+                return true;
+            },
+
+            respecSkills: () => {
+                const s = get();
+                const spent = totalSpent(s.skills);
+                if (spent === 0 || s.money < RESPEC_COST) return false;
+                set({ money: s.money - RESPEC_COST, skills: emptySkills(), skillPoints: s.skillPoints + spent });
+                return true;
+            },
+
+            setSkillsOpen: (v) => set({ skillsOpen: v }),
+            setTechOpen: (v) => set({ techOpen: v }),
+
+            startResearch: (id) => {
+                const s = get();
+                if (s.research) return false;
+                if (s.techs.includes(id)) return false;
+                const t = TECH_BY_ID[id];
+                if (!t || !techReady(id, s.techs)) return false;
+                if (s.money < t.money) return false;
+                const avail = availableOf(s);
+                for (const k of Object.keys(t.cost) as ItemType[]) {
+                    if (avail[k] < (t.cost[k] ?? 0)) return false;
+                }
+                const inventory = { ...s.inventory };
+                const buildings = s.buildings.map((b) => ({ ...b, slots: b.slots ? b.slots.map((x) => ({ ...x })) : undefined }));
+                for (const k of Object.keys(t.cost) as ItemType[]) {
+                    let need = t.cost[k] ?? 0;
+                    const fromInv = Math.min(inventory[k], need);
+                    inventory[k] -= fromInv;
+                    need -= fromInv;
+                    if (need <= 0) continue;
+                    for (const b of buildings) {
+                        if (!b.slots) continue;
+                        for (const sl of b.slots) {
+                            if (need <= 0) break;
+                            if (sl.item !== k || sl.n <= 0) continue;
+                            const take = Math.min(sl.n, need);
+                            sl.n -= take;
+                            need -= take;
+                            if (sl.n === 0) sl.item = null;
+                        }
+                    }
+                }
+                set({ money: s.money - t.money, inventory, buildings, research: { id, startedAt: Date.now(), ms: t.ms } });
+                return true;
+            },
+
             demolishAt: (x, y) => {
                 const s = get();
                 const k = key({ x, y });
@@ -262,14 +428,19 @@ export const useGameStore = create<GameState>()(
                 const node = s.nodes.find((n) => n.id === id);
                 if (!node) return { destroyed: false, drops: [], type: null };
                 const hp = node.hp - dmg;
-                if (hp > 0) { set({ nodes: s.nodes.map((n) => n.id === id ? { ...n, hp } : n) }); return { destroyed: false, drops: [], type: node.type }; }
+                if (hp > 0) {
+                    set({ nodes: s.nodes.map((n) => n.id === id ? { ...n, hp } : n) });
+                    return { destroyed: false, drops: [], type: node.type };
+                }
                 const now = Date.now();
-                const drops = makeDrops(node, now);
+                const drops = makeDrops(node, now, techEffects(s.techs).dropBonus);
                 const room = Math.max(0, DROP_CAP - s.drops.length);
                 const kept = drops.slice(0, room);
+                const lv = levelUps(s.xp + 3, s.level, s.skillPoints);
                 set({
                     nodes: s.nodes.filter((n) => n.id !== id), drops: [...s.drops, ...kept],
-                    stats: { ...s.stats, broken: s.stats.broken + 1 }, xp: s.xp + 3,
+                    stats: { ...s.stats, broken: s.stats.broken + 1 },
+                    xp: lv.xp, level: lv.level, skillPoints: lv.points,
                 });
                 return { destroyed: true, drops: kept, type: node.type };
             },
@@ -281,8 +452,12 @@ export const useGameStore = create<GameState>()(
                 const ids = new Set(here.map((d) => d.id));
                 const inventory = { ...s.inventory };
                 for (const d of here) inventory[d.type] += 1;
-                const lv = levelUps(s.xp + here.length, s.level);
-                set({ drops: s.drops.filter((d) => !ids.has(d.id)), inventory, stats: { ...s.stats, picked: s.stats.picked + here.length }, xp: lv.xp, level: lv.level });
+                const lv = levelUps(s.xp + here.length, s.level, s.skillPoints);
+                set({
+                    drops: s.drops.filter((d) => !ids.has(d.id)), inventory,
+                    stats: { ...s.stats, picked: s.stats.picked + here.length },
+                    xp: lv.xp, level: lv.level, skillPoints: lv.points,
+                });
                 return here;
             },
 
@@ -292,13 +467,18 @@ export const useGameStore = create<GameState>()(
                 const made: Drop[] = [];
                 for (let i = 0; i < n && s.drops.length + made.length < DROP_CAP; i++) {
                     const a = (Math.PI * 2 * i) / Math.max(1, n) + Math.random() * 0.7;
-                    made.push({ id: 'back' + now.toString(36) + (dropSeq++).toString(36), type: item, x, y, ox: Math.cos(a) * (5 + Math.random() * 6), oy: Math.sin(a) * (5 + Math.random() * 6), expiresAt: now + DROP_TTL });
+                    made.push({
+                        id: 'back' + now.toString(36) + (dropSeq++).toString(36),
+                        type: item, x, y,
+                        ox: Math.cos(a) * (5 + Math.random() * 6), oy: Math.sin(a) * (5 + Math.random() * 6),
+                        expiresAt: now + DROP_TTL,
+                    });
                 }
                 if (made.length > 0) set({ drops: [...s.drops, ...made] });
                 return made;
             },
 
-            addStock: (item, n) => set((s) => ({ inventory: { ...s.inventory, [item]: s.inventory[item] + n } })),
+            addStock: (item, n) => set((s) => ({ inventory: { ...s.inventory, [item]: (s.inventory[item] ?? 0) + n } })),
 
             takeOutput: (id, cap) => {
                 const s = get();
@@ -328,12 +508,18 @@ export const useGameStore = create<GameState>()(
                 if (isStorage(b.type)) {
                     const res = storeAdd(slotsOf(b), item, n);
                     if (res.accepted <= 0) return 0;
-                    set({ buildings: s.buildings.map((x) => x.id === id ? { ...x, slots: res.slots } : x), stats: { ...s.stats, delivered: s.stats.delivered + res.accepted, stored: s.stats.stored + res.accepted } });
+                    set({
+                        buildings: s.buildings.map((x) => x.id === id ? { ...x, slots: res.slots } : x),
+                        stats: { ...s.stats, delivered: s.stats.delivered + res.accepted, stored: s.stats.stored + res.accepted },
+                    });
                     return res.accepted;
                 }
                 const accept = Math.min(n, BUFFER_CAP - (b.input[item] ?? 0));
                 if (accept <= 0) return 0;
-                set({ buildings: s.buildings.map((x) => x.id === id ? { ...x, input: { ...x.input, [item]: (x.input[item] ?? 0) + accept } } : x), stats: { ...s.stats, delivered: s.stats.delivered + accept } });
+                set({
+                    buildings: s.buildings.map((x) => x.id === id ? { ...x, input: { ...x.input, [item]: (x.input[item] ?? 0) + accept } } : x),
+                    stats: { ...s.stats, delivered: s.stats.delivered + accept },
+                });
                 return accept;
             },
 
@@ -346,7 +532,7 @@ export const useGameStore = create<GameState>()(
                 const input = { ...b.input };
                 let moved = 0;
                 for (const k of Object.keys(r.in) as ItemType[]) {
-                    const want = Math.min(BUFFER_CAP - (input[k] ?? 0), (r.in[k] ?? 0) * 4, inventory[k]);
+                    const want = Math.min(BUFFER_CAP - (input[k] ?? 0), (r.in[k] ?? 0) * 4, inventory[k] ?? 0);
                     if (want > 0) { inventory[k] -= want; input[k] = (input[k] ?? 0) + want; moved += want; }
                 }
                 if (moved === 0) return 0;
@@ -408,10 +594,10 @@ export const useGameStore = create<GameState>()(
                 const want = cur.filter ?? cur.item;
                 const inventory = { ...s.inventory };
                 let item: ItemType | null = want;
-                if (!item) item = (Object.keys(inventory) as ItemType[]).find((it) => inventory[it] > 0 && slotRoom(cur, it) > 0) ?? null;
+                if (!item) item = (Object.keys(inventory) as ItemType[]).find((it) => (inventory[it] ?? 0) > 0 && slotRoom(cur, it) > 0) ?? null;
                 if (!item) return 0;
                 const room = slotRoom(cur, item);
-                const n = Math.min(room, inventory[item]);
+                const n = Math.min(room, inventory[item] ?? 0);
                 if (n <= 0) return 0;
                 inventory[item] -= n; cur.item = item; cur.n += n;
                 set({ inventory, buildings: s.buildings.map((x) => x.id === id ? { ...x, slots } : x), stats: { ...s.stats, stored: s.stats.stored + n } });
@@ -426,7 +612,7 @@ export const useGameStore = create<GameState>()(
                 const boosts = [...b.boosts];
                 const old = boosts[slot];
                 if (old) inventory[old] += 1;
-                if (boost) { if (inventory[boost] <= 0) return false; inventory[boost] -= 1; }
+                if (boost) { if ((inventory[boost] ?? 0) <= 0) return false; inventory[boost] -= 1; }
                 boosts[slot] = boost;
                 set({ inventory, buildings: s.buildings.map((x) => x.id === id ? { ...x, boosts } : x) });
                 return true;
@@ -436,8 +622,11 @@ export const useGameStore = create<GameState>()(
                 const s = get();
                 const cfg = BUILDINGS[type];
                 if (cfg.unlockLevel && s.level < cfg.unlockLevel) return false;
+                const need = buildingTech(type);
+                if (need && !s.techs.includes(need)) return false;
                 if (s.money < cfg.price) return false;
                 const cells = footprint(type, x, y);
+                if (cells.some((c) => c.x === TERMINAL_CELL.x && c.y === TERMINAL_CELL.y)) return false;
                 if (s.nodes.some((n) => cells.some((c) => c.x === n.x && c.y === n.y))) return false;
                 if (cells.some((c) => s.belts[key(c)] || s.splitters[key(c)])) return false;
                 const b: Building = {
@@ -465,7 +654,7 @@ export const useGameStore = create<GameState>()(
             buyRobot: (kind) => {
                 const s = get();
                 const count = s.robots.filter((r) => r.kind === kind).length;
-                if (count >= ROBOTS[kind].max) return false;
+                if (count >= ROBOTS[kind].max + techEffects(s.techs).robotMaxBonus) return false;
                 const price = robotPrice(kind, count);
                 if (s.money < price) return false;
                 set({ money: s.money - price, robots: [...s.robots, { id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), kind }] });
@@ -477,9 +666,12 @@ export const useGameStore = create<GameState>()(
                 const q = QUESTS[s.questIndex];
                 if (!q) return false;
                 if (questProgress(q, s, Date.now()) < q.target) return false;
-                const lv = levelUps(s.xp + q.xp, s.level);
+                const lv = levelUps(s.xp + q.xp, s.level, s.skillPoints);
                 const nextIndex = s.questIndex + 1;
-                set({ money: s.money + q.money, xp: lv.xp, level: lv.level, questIndex: nextIndex, victorySeen: nextIndex >= QUESTS.length ? false : s.victorySeen });
+                set({
+                    money: s.money + q.money, xp: lv.xp, level: lv.level, skillPoints: lv.points, questIndex: nextIndex,
+                    victorySeen: nextIndex >= QUESTS.length ? false : s.victorySeen,
+                });
                 return true;
             },
 
@@ -490,43 +682,70 @@ export const useGameStore = create<GameState>()(
 
             sell: (item, n) => {
                 const s = get();
-                n = Math.min(n, s.inventory[item]);
+                n = Math.min(n, s.inventory[item] ?? 0);
                 if (n <= 0) return 0;
-                const revenue = Math.round(unitPrice(s.market[item], item) * n * sellBonus(s.level));
-                const lv = levelUps(s.xp + n, s.level);
+                const eff = techEffects(s.techs);
+                const revenue = Math.round(unitPrice(s.market[item] ?? 1, item) * n * sellBonus(s.level, s.skills.trade, eff.sellMul));
+                const lv = levelUps(s.xp + n, s.level, s.skillPoints);
                 set({
-                    money: s.money + revenue, inventory: { ...s.inventory, [item]: s.inventory[item] - n },
-                    market: { ...s.market, [item]: clampMult(s.market[item] * Math.max(0.5, 1 - 0.025 * n)) },
-                    stats: { ...s.stats, earned: s.stats.earned + revenue }, xp: lv.xp, level: lv.level,
+                    money: s.money + revenue,
+                    inventory: { ...s.inventory, [item]: (s.inventory[item] ?? 0) - n },
+                    market: { ...s.market, [item]: clampMult((s.market[item] ?? 1) * Math.max(0.5, 1 - 0.025 * n)) },
+                    stats: { ...s.stats, earned: s.stats.earned + revenue },
+                    xp: lv.xp, level: lv.level, skillPoints: lv.points,
                 });
                 return revenue;
             },
 
             buy: (item, n) => {
                 const s = get();
-                const cost = buyUnitPrice(s.market[item], item) * n;
+                const cost = buyUnitPrice(s.market[item] ?? 1, item, techEffects(s.techs).spread) * n;
                 if (s.money < cost || n <= 0) return false;
-                set({ money: s.money - cost, inventory: { ...s.inventory, [item]: s.inventory[item] + n }, market: { ...s.market, [item]: clampMult(s.market[item] * (1 + 0.03 * n)) } });
+                set({
+                    money: s.money - cost,
+                    inventory: { ...s.inventory, [item]: (s.inventory[item] ?? 0) + n },
+                    market: { ...s.market, [item]: clampMult((s.market[item] ?? 1) * (1 + 0.03 * n)) },
+                });
                 return true;
             },
 
             buyEnergy: () => {
                 const s = get();
-                const max = maxEnergy(s.buildings, Date.now());
+                const max = maxEnergy(s.buildings, Date.now(), techEffects(s.techs).maxEnergyBonus);
                 if (s.money < ENERGY_PACK.price || s.energy >= max) return false;
                 set({ money: s.money - ENERGY_PACK.price, energy: Math.min(max, s.energy + ENERGY_PACK.amount) });
                 return true;
             },
 
             tick: (now) => {
-                const { patch, events } = economyTick(get(), now);
+                const s0 = get();
+                const { patch, events } = economyTick(s0, now);
                 if (patch) set(patch);
+
+                const all: TickEvent[] = [...events];
+                const cur = get();
+                if (cur.research && now >= cur.research.startedAt + cur.research.ms) {
+                    const id = cur.research.id;
+                    const lv = levelUps(cur.xp + 120, cur.level, cur.skillPoints);
+                    set({ techs: [...cur.techs, id], research: null, xp: lv.xp, level: lv.level, skillPoints: lv.points });
+                    all.push({ kind: 'researched', id });
+                    all.push(...lv.events);
+                }
+
                 let any = false;
-                const s = get();
-                const produced = { ...s.stats.produced };
-                for (const e of events) if (e.kind === 'produced') { produced[e.item] += e.count; any = true; }
-                if (any) set({ stats: { ...s.stats, produced } });
-                return events;
+                const s1 = get();
+                const produced = { ...s1.stats.produced };
+                let gained = 0;
+                for (const e of all) {
+                    if (e.kind === 'produced') { produced[e.item] += e.count; any = true; }
+                    if (e.kind === 'levelup') gained += SKILL_POINT_PER_LEVEL;
+                }
+                const s2 = get();
+                const next: Partial<GameState> = {};
+                if (any) next.stats = { ...s2.stats, produced };
+                if (gained > 0) next.skillPoints = s2.skillPoints + gained;
+                if (any || gained > 0) set(next);
+                return all;
             },
 
             dismissTutorial: () => set({ tutorialSeen: true }),
@@ -537,25 +756,13 @@ export const useGameStore = create<GameState>()(
         }),
         {
             name: 'fabrika-save-v3',
-            version: 5,
-            migrate: (persisted) => {
-                const p = persisted as Partial<GameState>;
-                if (!p.splitters) p.splitters = {};
-                if (p.belts) {
-                    for (const k of Object.keys(p.belts)) {
-                        const b = p.belts[k];
-                        if (b.filter === undefined) p.belts[k] = { ...b, filter: null };
-                    }
-                }
-                if (p.buildings) {
-                    p.buildings = p.buildings.map((b) => isStorage(b.type) && (!b.slots || b.slots.length === 0) ? { ...b, slots: emptySlots(b.type) } : b);
-                }
-                if (p.stats && p.stats.stored === undefined) p.stats = { ...p.stats, stored: 0 };
-                return p as GameState;
-            },
+            version: 8,
+            migrate: (persisted) => normalizePersisted(persisted as Partial<GameState>) as GameState,
             partialize: (s) => ({
-                money: s.money, inventory: s.inventory, buildings: s.buildings, belts: s.belts, splitters: s.splitters, beltPhase: s.beltPhase,
-                beltDir: s.beltDir, nodes: s.nodes, drops: s.drops, robots: s.robots, playerCell: s.playerCell,
+                money: s.money, inventory: s.inventory, buildings: s.buildings, belts: s.belts, splitters: s.splitters,
+                beltPhase: s.beltPhase, beltDir: s.beltDir, islandRadius: s.islandRadius, skills: s.skills, skillPoints: s.skillPoints,
+                techs: s.techs, research: s.research,
+                nodes: s.nodes, drops: s.drops, robots: s.robots, playerCell: s.playerCell,
                 nextSpawnAt: s.nextSpawnAt, energy: s.energy, lastEnergyAt: s.lastEnergyAt, market: s.market,
                 xp: s.xp, level: s.level, lastTickAt: s.lastTickAt, questIndex: s.questIndex, stats: s.stats,
                 tutorialSeen: s.tutorialSeen, victorySeen: s.victorySeen, mode: s.mode, muted: s.muted, speed: s.speed,
@@ -572,5 +779,7 @@ export function isReservedCell(x: number, y: number): boolean {
     if (x === TERMINAL_CELL.x && y === TERMINAL_CELL.y) return true;
     return Math.abs(x - TERMINAL_CELL.x) + Math.abs(y - TERMINAL_CELL.y) === 1;
 }
+export function isTerminalCell(x: number, y: number): boolean {
+    return x === TERMINAL_CELL.x && y === TERMINAL_CELL.y;
+}
 export { SLOT_CAP };
-export type { StoreSlot };
