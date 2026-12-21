@@ -2,6 +2,10 @@ import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { IslandScene } from './game/scenes/IslandScene';
 import { GameUI } from './components/GameUI';
+import { BuildPanel } from './components/BuildPanel';
+import { MarketPanel } from './components/MarketPanel';
+import { BuildingModal } from './components/BuildingModal';
+import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 
 export default function App() {
     const ref = useRef<Phaser.Game | null>(null);
@@ -11,7 +15,7 @@ export default function App() {
         ref.current = new Phaser.Game({
             type: Phaser.AUTO,
             parent: 'game',
-            backgroundColor: '#1a365d',
+            backgroundColor: '#12203a',
             scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
             scene: [IslandScene],
         });
@@ -22,6 +26,12 @@ export default function App() {
         <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
             <div id="game" style={{ width: '100%', height: '100%' }} />
             <GameUI />
+            <QuestCard />
+            <BuildPanel />
+            <MarketPanel />
+            <BuildingModal />
+            <WelcomeCard />
+            <VictoryModal />
         </div>
     );
 }
