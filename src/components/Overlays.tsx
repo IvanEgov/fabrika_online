@@ -8,6 +8,7 @@ export function QuestCard() {
     const questIndex = useGameStore((s) => s.questIndex);
     const stats = useGameStore((s) => s.stats);
     const buildings = useGameStore((s) => s.buildings);
+    const belts = useGameStore((s) => s.belts);
     const robots = useGameStore((s) => s.robots);
     const level = useGameStore((s) => s.level);
     const money = useGameStore((s) => s.money);
@@ -32,7 +33,7 @@ export function QuestCard() {
     }
 
     const q = QUESTS[questIndex];
-    const cur = Math.min(q.target, questProgress(q, { stats, buildings, robots, level, money }, now));
+    const cur = Math.min(q.target, questProgress(q, { stats, buildings, belts, robots, level, money }, now));
     const done = cur >= q.target;
 
     return (
@@ -63,14 +64,14 @@ export function WelcomeCard() {
         <div className="modal-scrim">
             <div className="welcome-card">
                 <div className="welcome-title">🏭 FABRIKA <span>ONLINE</span></div>
-                <div className="welcome-sub">Ломай. Носи. Производи. Владей рынком.</div>
+                <div className="welcome-sub">Ломай. Храни. Автоматизируй. Владей рынком.</div>
                 <div className="welcome-lines">
                     <div>🖱️ <b>Движение</b> — ЛКМ по земле · персонаж смотрит за мышкой</div>
-                    <div>⛏️ <b>Разрушение</b> — ПКМ по узлу (или режим E): ресурс <b>высыпается</b> на землю</div>
-                    <div>✨ Наступи на россыпь, чтобы поднять · она истлевает через 3 минуты</div>
-                    <div>🤖 <b>Разрушители</b> ломают сами · <b>Носильщики</b> несут в здания и на склад</div>
-                    <div>🏭 Клик по зданию — <b>войти внутрь</b>: ячейки сырья, продукции и бустов</div>
-                    <div>📡 Терминал в центре — рынок · 🎯 задачи сверху ведут к победе</div>
+                    <div>⛏️ <b>Разрушение</b> — ПКМ по узлу (или E): ресурс <b>высыпается</b> на землю</div>
+                    <div>📦 <b>Склады</b>: 🧰 1 ячейка · 📦 4 · 🏬 9 — по <b>100 шт</b>, тип ячейки назначается</div>
+                    <div>🤖 <b>Носильщики</b> кладут на склад, разносят по цехам; нет места — груз лежит на земле</div>
+                    <div>🔗 <b>Ленты</b> (ур.2) — тяни мышкой, <b>F</b> поворот: цех → склад или → 📡 рынок</div>
+                    <div>🏭 Клик по зданию — <b>войти внутрь</b>: ячейки, фильтры, бусты</div>
                 </div>
                 <button className="welcome-go" onClick={() => { unlockAudio(); sfx.open(); dismiss(); }}>Вперёд!</button>
             </div>
@@ -109,12 +110,12 @@ export function VictoryModal() {
                 </div>
                 <div className="victory-cup">🏆</div>
                 <div className="victory-title">ИМПЕРИЯ ПОСТРОЕНА</div>
-                <div className="victory-sub">Конвейер ломает, носит и плавит без тебя. Рынок твой.</div>
+                <div className="victory-sub">Склады полны, ленты гудят, рынок твой.</div>
                 <div className="victory-stats">
                     <div><b>{money.toLocaleString('ru-RU')}</b><span>💰 капитал</span></div>
                     <div><b>{level}</b><span>⭐ уровень</span></div>
                     <div><b>{stats.broken}</b><span>💥 разрушено</span></div>
-                    <div><b>{stats.delivered}</b><span>📦 доставлено</span></div>
+                    <div><b>{stats.stored}</b><span>📦 на склады</span></div>
                     <div><b>{produced}</b><span>🏭 произведено</span></div>
                     <div><b>{time}</b><span>⏱️ время</span></div>
                 </div>

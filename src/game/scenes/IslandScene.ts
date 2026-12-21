@@ -1,13 +1,16 @@
 ﻿import Phaser from 'phaser';
-import type { Building, BuildingType, Coord, Drop, ItemType, ResourceNode, Robot, RobotKind } from '../types';
+import type { Building, BuildingType, Coord, Dir, Drop, ItemType, ResourceType, ResourceNode, Robot, RobotKind } from '../types';
 import {
     TILE_SIZE, MAP_RADIUS, MOVE_SPEED, HIT_MS, PICK_RADIUS, RESOURCES, ITEMS, BUILDINGS, RECIPES,
-    TERMINAL_CELL, ROBOTS, BUFFER_CAP, DROP_TTL,
+    TERMINAL_CELL, ROBOTS, BUFFER_CAP, BELT, SPLITTER,
 } from '../config';
-import { isOnIsland, key, toPixel, fromPixel } from '../grid';
+import { isOnIsland, key, unkey, toPixel, fromPixel, DIR_VEC, dirBetween } from '../grid';
 import { findPath } from '../pathfinding';
 import { footprint, canPlace, isBuilt } from '../buildings';
-import { has, recipeText, rushCost, speedOf, energyCost, outputFull } from '../economy';
+import { has, rushCost, speedOf, energyCost, outputFull } from '../economy';
+import { isStorage, slotsOf, storedSum, storedCap, storeAccepts } from '../storage';
+import { flowTarget, splitterOuts } from '../flowNetwork';
+import type { FlowWork } from '../flowNetwork';
 import { useGameStore, buildingAt, isReservedCell } from '../../state/store';
 import { sfx, unlockAudio } from '../sound';
 
@@ -23,8 +26,12 @@ interface BuildingSprite {
 interface NodeSprite {
     root: Phaser.GameObjects.Container;
     hp: Phaser.GameObjects.Graphics;
-    icon: Phaser.GameObjects.Text;
 }
+
+type DeliverTarget =
+    | { kind: 'consumer'; id: string }
+    | { kind: 'storage'; id: string }
+    | { kind: 'terminal' };
 
 interface Bot {
     id: string;
@@ -35,8 +42,9 @@ interface Bot {
     path: Coord[];
     carrying: { item: ItemType; n: number } | null;
     targetNode: string | null;
-    targetBuilding: string | null;
-    busy: boolean;
+    wantItem: ItemType | null;
+    sourceId: string | null;
+    idleUntil: number;
 }
 
 const DIRS: Coord[] = [{ x: 0, y: 1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
@@ -50,7 +58,9 @@ export class IslandScene extends Phaser.Scene {
     private blocked = new Set<string>();
     private nodeSprites = new Map<string, NodeSprite>();
     private dropSprites = new Map<string, Phaser.GameObjects.Container>();
+    private flowItems = new Map<string, Phaser.GameObjects.Text>();
     private pathGfx!: Phaser.GameObjects.Graphics;
+    private beltGfx!: Phaser.GameObjects.Graphics;
     private ghost!: Phaser.GameObjects.Graphics;
     private pending: (() => void) | null = null;
     private attackId: string | null = null;
@@ -58,6 +68,9 @@ export class IslandScene extends Phaser.Scene {
     private bots = new Map<string, Bot>();
     private unsub: (() => void) | null = null;
     private aim = 0;
+    private painting = false;
+    private lastPaint: Coord | null = null;
+    private hoverCell: Coord = { x: 0, y: 0 };
 
     constructor() { super('IslandScene'); }
 
@@ -66,12 +79,15 @@ export class IslandScene extends Phaser.Scene {
         this.blocked = new Set();
         this.nodeSprites = new Map();
         this.dropSprites = new Map();
+        this.flowItems = new Map();
         this.buildingSprites = new Map();
         this.bots = new Map();
         this.path = [];
         this.busy = false;
         this.pending = null;
         this.attackId = null;
+        this.painting = false;
+        this.lastPaint = null;
         this.playerCell = { ...st.playerCell };
 
         const spark = this.make.graphics({ x: 0, y: 0 }, false);
@@ -81,6 +97,7 @@ export class IslandScene extends Phaser.Scene {
         spark.destroy();
 
         this.drawIsland();
+        this.beltGfx = this.add.graphics().setDepth(1);
         this.pathGfx = this.add.graphics().setDepth(2);
         this.ghost = this.add.graphics().setDepth(20);
 
@@ -110,40 +127,86 @@ export class IslandScene extends Phaser.Scene {
         this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
             const w = this.cameras.main.getWorldPoint(p.x, p.y);
             this.aim = Math.atan2(w.y - this.player.y, w.x - this.player.x);
-            const placing = useGameStore.getState().placing;
-            if (!placing) { this.ghost.clear(); return; }
-            this.drawGhost(placing, fromPixel(w.x, w.y));
+            const cell = fromPixel(w.x, w.y);
+            this.hoverCell = cell;
+            const s = useGameStore.getState();
+            if (!s.tool) { this.ghost.clear(); return; }
+            this.drawGhost(cell);
+            if (this.painting && s.tool.kind === 'belt') this.paintTo(cell);
         });
+
+        this.input.on('pointerup', () => { this.painting = false; this.lastPaint = null; });
 
         this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
             unlockAudio();
             const state = useGameStore.getState();
             const w = this.cameras.main.getWorldPoint(p.x, p.y);
             const cell = fromPixel(w.x, w.y);
-            if (state.placing) {
-                if (p.rightButtonDown()) { state.setPlacing(null); this.ghost.clear(); return; }
-                this.tryPlace(state.placing, cell);
+            const k = key(cell);
+
+            if (state.tool) {
+                if (p.rightButtonDown()) { state.setTool(null); this.ghost.clear(); this.painting = false; return; }
+                if (state.tool.kind === 'build') { this.tryPlace(state.tool.type, cell); return; }
+                if (state.tool.kind === 'belt') { this.painting = true; this.lastPaint = cell; this.paintTo(cell); return; }
+                if (state.tool.kind === 'splitter') { this.placeSplitter(cell); return; }
+                this.demolish(cell);
                 return;
             }
+            if (cell.x === TERMINAL_CELL.x && cell.y === TERMINAL_CELL.y) { this.goToTerminal(); return; }
+
             const node = state.nodes.find((n) => n.x === cell.x && n.y === cell.y);
             if (node && (p.rightButtonDown() || state.mode === 'break')) { this.attack(node); return; }
-            const b = buildingAt(state.buildings, cell.x, cell.y);
-            if (b && !p.rightButtonDown()) { this.enterBuilding(b); return; }
-            if (this.busy) { this.cancel(); }
+
+            if (!p.rightButtonDown()) {
+                if (state.splitters[k] || state.belts[k]) { state.setFlowCell(k); sfx.open(); return; }
+                const b = buildingAt(state.buildings, cell.x, cell.y);
+                if (b) { this.enterBuilding(b); return; }
+            }
+            if (this.busy) this.cancel();
             this.walkTo(cell, null);
         });
 
         this.input.keyboard?.on('keydown-ESC', () => {
             const s = useGameStore.getState();
-            if (s.placing) { s.setPlacing(null); this.ghost.clear(); }
+            if (s.tool) { s.setTool(null); this.ghost.clear(); this.painting = false; }
             this.cancel();
         });
         this.input.keyboard?.on('keydown-Q', () => useGameStore.getState().setMode('move'));
         this.input.keyboard?.on('keydown-E', () => useGameStore.getState().setMode('break'));
+        this.input.keyboard?.on('keydown-R', () => this.goToTerminal());
+        this.input.keyboard?.on('keydown-F', () => { useGameStore.getState().rotateBelt(); sfx.rotate(); this.drawGhost(this.hoverCell); });
+        this.input.keyboard?.on('keydown-B', () => {
+            const s = useGameStore.getState();
+            s.setTool(s.tool?.kind === 'belt' ? null : { kind: 'belt' });
+            this.ghost.clear();
+        });
+        this.input.keyboard?.on('keydown-T', () => {
+            const s = useGameStore.getState();
+            s.setTool(s.tool?.kind === 'splitter' ? null : { kind: 'splitter' });
+            this.ghost.clear();
+        });
+        this.input.keyboard?.on('keydown-X', () => {
+            const s = useGameStore.getState();
+            s.setTool(s.tool?.kind === 'demolish' ? null : { kind: 'demolish' });
+            this.ghost.clear();
+        });
 
         this.unsub = useGameStore.subscribe((s, prev) => {
-            if (s.placing !== prev.placing) this.ghost.clear();
+            if (s.tool !== prev.tool) { this.ghost.clear(); this.painting = false; }
+            if (s.marketRequest !== prev.marketRequest) this.goToTerminal();
             if (s.worldKey !== prev.worldKey) this.scene.restart();
+            if (s.buildings.length < prev.buildings.length) {
+                this.buildingSprites.forEach((sp, id) => {
+                    if (!s.buildings.some((b) => b.id === id)) {
+                        sp.root.destroy();
+                        this.buildingSprites.delete(id);
+                    }
+                });
+                this.rebuildBlocked();
+            }
+            if (s.drops.length > prev.drops.length) {
+                for (const d of s.drops) if (!this.dropSprites.has(d.id)) this.addDropSprite(d);
+            }
         });
         this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.unsub?.(); this.unsub = null; });
     }
@@ -159,18 +222,34 @@ export class IslandScene extends Phaser.Scene {
 
         this.syncBots(st.robots);
         this.collectUnderPlayer();
+        this.drawFlow(now);
 
         let spawnSound = false;
         for (const ev of events) {
             if (ev.kind === 'built') {
                 const s = this.buildingSprites.get(ev.buildingId);
-                if (s) { s.done = true; s.root.setAlpha(1); this.burst(s.cx, s.cy, 0xffd700, 14); this.floatText(s.cx, s.cy - 20, '✔ построено', '#ffd700'); }
+                if (s) {
+                    s.done = true;
+                    s.root.setAlpha(1);
+                    this.burst(s.cx, s.cy, 0xffd700, 14);
+                    this.floatText(s.cx, s.cy - 20, '✔ построено', '#ffd700');
+                }
                 sfx.built();
             } else if (ev.kind === 'produced') {
                 const s = this.buildingSprites.get(ev.buildingId);
                 const it = ITEMS[ev.item];
-                if (s) { this.burst(s.cx, s.cy, it.color, 10); this.floatText(s.cx, s.cy - 18, '+' + ev.count + ' ' + it.icon, '#7ef0b2'); }
+                if (s) {
+                    this.burst(s.cx, s.cy, it.color, 10);
+                    this.floatText(s.cx, s.cy - 18, '+' + ev.count + ' ' + it.icon, '#7ef0b2');
+                }
                 sfx.produce();
+            } else if (ev.kind === 'exported') {
+                const p = toPixel(TERMINAL_CELL);
+                this.burst(p.x, p.y, 0x7ef0b2, 8);
+                this.floatText(p.x, p.y - 26, '📡 +' + ev.count + ' ' + ITEMS[ev.item].icon, '#7ef0b2', 11);
+                sfx.export();
+            } else if (ev.kind === 'stored') {
+                sfx.deposit();
             } else if (ev.kind === 'spawned') {
                 this.addNodeSprite(ev.node, true);
                 this.rebuildBlocked();
@@ -178,7 +257,10 @@ export class IslandScene extends Phaser.Scene {
             } else if (ev.kind === 'expired') {
                 for (const id of ev.dropIds) {
                     const d = this.dropSprites.get(id);
-                    if (d) { this.tweens.add({ targets: d, alpha: 0, scale: 0, duration: 260, onComplete: () => d.destroy() }); this.dropSprites.delete(id); }
+                    if (d) {
+                        this.tweens.add({ targets: d, alpha: 0, scale: 0, duration: 260, onComplete: () => d.destroy() });
+                        this.dropSprites.delete(id);
+                    }
                 }
             } else if (ev.kind === 'levelup') {
                 this.cameras.main.flash(180, 255, 215, 80);
@@ -189,11 +271,10 @@ export class IslandScene extends Phaser.Scene {
         }
         if (spawnSound) sfx.spawn();
 
-        for (const [id, ns] of this.nodeSprites) {
-            const n = useGameStore.getState().nodes.find((x) => x.id === id);
-            if (!n) continue;
-            this.drawNodeHp(ns, n);
-        }
+        this.nodeSprites.forEach((ns, id) => {
+            const n = st.nodes.find((x) => x.id === id);
+            if (n) this.drawNodeHp(ns, n);
+        });
 
         for (const d of st.drops) {
             const s = this.dropSprites.get(d.id);
@@ -213,7 +294,13 @@ export class IslandScene extends Phaser.Scene {
                 if (t >= 1) { s.done = true; s.root.setAlpha(1); }
                 continue;
             }
-            if (b.type === 'warehouse') { s.status.setText('⚡+5').setVisible(true); s.bar.clear(); continue; }
+            if (isStorage(b.type)) {
+                const sum = storedSum(b);
+                const cap = storedCap(b);
+                this.drawBar(s, b, cap > 0 ? sum / cap : 0, 0x4fd1c5);
+                s.status.setText(sum > 0 ? '📦' + sum : '').setVisible(sum > 0);
+                continue;
+            }
             if (b.cycleStartedAt !== null && recipe) {
                 const t = Math.min(1, (now - b.cycleStartedAt) / (recipe.ms / speedOf(b)));
                 this.drawBar(s, b, t, 0x63b3ed);
@@ -224,6 +311,157 @@ export class IslandScene extends Phaser.Scene {
                 s.status.setText('❗').setVisible(idle);
             }
         }
+    }
+
+    // ---------- конвейеры и тройники ----------
+
+    private drawFlow(now: number) {
+        const st = useGameStore.getState();
+        const g = this.beltGfx;
+        g.clear();
+        const phase = (now % 700) / 700;
+        const half = TILE_SIZE / 2;
+        const work: FlowWork = { buildings: st.buildings, belts: st.belts, splitters: st.splitters, inventory: st.inventory };
+
+        const chevron = (p: Coord, v: Coord, jam: boolean, alpha: number) => {
+            const px = -v.y;
+            const py = v.x;
+            g.fillStyle(jam ? 0xff8a8a : 0x4fd1c5, alpha);
+            for (let i = 0; i < 2; i++) {
+                const t = ((phase + i * 0.5) % 1) - 0.5;
+                const ax = p.x + v.x * t * TILE_SIZE;
+                const ay = p.y + v.y * t * TILE_SIZE;
+                g.fillTriangle(
+                    ax + v.x * 3.5, ay + v.y * 3.5,
+                    ax + px * 3.5 - v.x * 2, ay + py * 3.5 - v.y * 2,
+                    ax - px * 3.5 - v.x * 2, ay - py * 3.5 - v.y * 2,
+                );
+            }
+        };
+
+        for (const k of Object.keys(st.belts)) {
+            const b = st.belts[k];
+            const p = toPixel(unkey(k));
+            const v = DIR_VEC[b.dir];
+            const jam = b.item !== null && b.stuck >= 2;
+            const tint = b.filter ? ITEMS[b.filter].color : 0x33507a;
+            g.fillStyle(jam ? 0x4a1f24 : 0x18243c, 0.96);
+            g.fillRect(p.x - half + 1, p.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            g.lineStyle(1, b.filter ? tint : (jam ? 0xff5a5a : 0x33507a), 0.95);
+            g.strokeRect(p.x - half + 1, p.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            chevron(p, v, jam, jam ? 0.8 : 0.55);
+            if (b.filter) {
+                g.fillStyle(tint, 1);
+                g.fillCircle(p.x - half + 4, p.y - half + 4, 2.6);
+            }
+        }
+
+        for (const k of Object.keys(st.splitters)) {
+            const sp = st.splitters[k];
+            const p = toPixel(unkey(k));
+            const jam = sp.item !== null && sp.stuck >= 2;
+            g.fillStyle(jam ? 0x4a1f24 : 0x1b2a44, 0.98);
+            g.fillRect(p.x - half + 1, p.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            g.lineStyle(2, jam ? 0xff5a5a : 0x9fd8ff, 0.95);
+            g.strokeRect(p.x - half + 1, p.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            const inV = DIR_VEC[sp.dir];
+            g.lineStyle(2, 0x5a6b82, 0.8);
+            g.lineBetween(p.x - inV.x * half, p.y - inV.y * half, p.x, p.y);
+            for (const o of splitterOuts(sp.dir)) {
+                const v = DIR_VEC[o.dir];
+                const f = sp.outFilters[o.turn];
+                const col = f ? ITEMS[f].color : 0x4fd1c5;
+                g.lineStyle(2, col, 0.95);
+                g.lineBetween(p.x, p.y, p.x + v.x * half, p.y + v.y * half);
+                g.fillStyle(col, 1);
+                g.fillCircle(p.x + v.x * (half - 3), p.y + v.y * (half - 3), 2.2);
+            }
+            g.fillStyle(0x9fd8ff, 1);
+            g.fillCircle(p.x, p.y, 3);
+            if (sp.filter) {
+                g.fillStyle(ITEMS[sp.filter].color, 1);
+                g.fillCircle(p.x - half + 4, p.y - half + 4, 2.6);
+            }
+        }
+
+        const live = new Set<string>();
+        const prog = Math.min(1, (now - st.beltPhase) / BELT.tickMs);
+        const cells = [...Object.keys(st.belts), ...Object.keys(st.splitters)];
+        for (const k of cells) {
+            const belt = st.belts[k];
+            const split = st.splitters[k];
+            const item = belt?.item ?? split?.item ?? null;
+            if (!item) continue;
+            live.add(k);
+            let txt = this.flowItems.get(k);
+            if (!txt) {
+                txt = this.add.text(0, 0, ITEMS[item].icon, { fontSize: '11px', stroke: '#04101f', strokeThickness: 2 }).setOrigin(0.5).setDepth(8);
+                this.flowItems.set(k, txt);
+            }
+            if (txt.text !== ITEMS[item].icon) txt.setText(ITEMS[item].icon);
+            const p = toPixel(unkey(k));
+            const to = flowTarget(work, k, now);
+            let x = p.x;
+            let y = p.y;
+            if (to) {
+                const tp = toPixel(to);
+                x = p.x + (tp.x - p.x) * prog * 0.9;
+                y = p.y + (tp.y - p.y) * prog * 0.9;
+            }
+            txt.setPosition(x, y);
+            const stuck = belt?.stuck ?? split?.stuck ?? 0;
+            txt.setAlpha(stuck >= 2 ? 0.6 + 0.4 * Math.abs(Math.sin(now / 200)) : 1);
+        }
+        this.flowItems.forEach((txt, k) => {
+            if (!live.has(k)) {
+                txt.destroy();
+                this.flowItems.delete(k);
+            }
+        });
+    }
+
+    private paintTo(cell: Coord) {
+        const st = useGameStore.getState();
+        if (!isOnIsland(cell.x, cell.y)) return;
+        const prev = this.lastPaint;
+        let dir: Dir = st.beltDir;
+        if (prev && (prev.x !== cell.x || prev.y !== cell.y)) {
+            const d = dirBetween(prev, cell);
+            if (!d) return;
+            dir = d;
+            const pk = key(prev);
+            if (st.belts[pk] && st.belts[pk].dir !== dir) st.placeBelt(prev.x, prev.y, dir);
+        }
+        const k = key(cell);
+        if (!st.belts[k] || st.belts[k].dir !== dir) {
+            if (st.placeBelt(cell.x, cell.y, dir)) {
+                sfx.belt();
+                const p = toPixel(cell);
+                this.burst(p.x, p.y, 0x4fd1c5, 3);
+            }
+        }
+        this.lastPaint = cell;
+    }
+
+    private placeSplitter(cell: Coord) {
+        const st = useGameStore.getState();
+        if (st.placeSplitter(cell.x, cell.y)) {
+            sfx.place();
+            const p = toPixel(cell);
+            this.burst(p.x, p.y, 0x9fd8ff, 10);
+            this.cameras.main.shake(60, 0.0015);
+        } else sfx.error();
+    }
+
+    private demolish(cell: Coord) {
+        const st = useGameStore.getState();
+        const res = st.demolishAt(cell.x, cell.y);
+        if (!res) { sfx.error(); return; }
+        const p = toPixel(cell);
+        this.burst(p.x, p.y, res.kind === 'building' ? 0xff8a8a : 0x4fd1c5, 12);
+        this.floatText(p.x, p.y - 16, '🗑 +' + res.refund + ' 💰 · груз сохранён', '#ffd700', 11);
+        this.rebuildBlocked();
+        sfx.remove();
     }
 
     // ---------- мир ----------
@@ -262,8 +500,9 @@ export class IslandScene extends Phaser.Scene {
         const icon = this.add.text(0, -1, cfg.icon, { fontSize: '14px' }).setOrigin(0.5);
         const hp = this.add.graphics();
         root.add([bg, icon, hp]);
-        this.nodeSprites.set(node.id, { root, hp, icon });
-        this.drawNodeHp({ root, hp, icon }, node);
+        const ns: NodeSprite = { root, hp };
+        this.nodeSprites.set(node.id, ns);
+        this.drawNodeHp(ns, node);
         if (pop) {
             root.setScale(0);
             this.tweens.add({ targets: root, scale: 1, duration: 320, ease: 'Back.easeOut' });
@@ -306,20 +545,47 @@ export class IslandScene extends Phaser.Scene {
         const s = this.dropSprites.get(id);
         if (!s) return;
         this.dropSprites.delete(id);
-        if (fly) {
-            this.tweens.add({ targets: s, scale: 1.6, alpha: 0, duration: 200, onComplete: () => s.destroy() });
-        } else s.destroy();
+        if (fly) this.tweens.add({ targets: s, scale: 1.6, alpha: 0, duration: 200, onComplete: () => s.destroy() });
+        else s.destroy();
     }
 
     private spawnTerminal() {
         const p = toPixel(TERMINAL_CELL);
-        const c = this.add.container(p.x, p.y).setDepth(5);
+        const c = this.add.container(p.x, p.y).setDepth(7);
+        const halo = this.add.circle(0, 0, 16, 0x63b3ed, 0.16);
         const ring = this.add.circle(0, 0, 12).setStrokeStyle(2, 0x63b3ed, 0.9);
-        const base = this.add.rectangle(0, 0, TILE_SIZE - 4, TILE_SIZE - 4, 0x2b6cb0, 0.95).setStrokeStyle(2, 0x63b3ed);
+        const base = this.add.rectangle(0, 0, TILE_SIZE - 4, TILE_SIZE - 4, 0x2b6cb0, 0.98).setStrokeStyle(2, 0x9fd8ff);
         const icon = this.add.text(0, 0, '📡', { fontSize: '13px' }).setOrigin(0.5);
-        const label = this.add.text(0, -24, 'РЫНОК', { fontSize: '10px', color: '#63b3ed', fontStyle: 'bold' }).setOrigin(0.5);
-        c.add([ring, base, icon, label]);
-        this.tweens.add({ targets: ring, scale: 1.9, alpha: 0, duration: 1400, repeat: -1, ease: 'Sine.easeOut' });
+        const label = this.add.text(0, -25, 'РЫНОК', { fontSize: '10px', color: '#9fd8ff', fontStyle: 'bold', stroke: '#04101f', strokeThickness: 3 }).setOrigin(0.5);
+        const hint = this.add.text(0, 20, 'лента → экспорт', { fontSize: '8px', color: '#63b3ed', stroke: '#04101f', strokeThickness: 2 }).setOrigin(0.5);
+        const hit = this.add.zone(0, 0, TILE_SIZE + 6, TILE_SIZE + 6).setInteractive({ useHandCursor: true });
+        hit.on('pointerdown', () => { unlockAudio(); this.goToTerminal(); });
+        hit.on('pointerover', () => c.setScale(1.14));
+        hit.on('pointerout', () => c.setScale(1));
+        c.add([halo, ring, base, icon, label, hint, hit]);
+        this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 1400, repeat: -1, ease: 'Sine.easeOut' });
+        this.tweens.add({ targets: halo, scale: 1.25, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+
+    private goToTerminal() {
+        const st = useGameStore.getState();
+        if (st.tool) { st.setTool(null); this.ghost.clear(); }
+        if (st.marketOpen) return;
+        if (this.busy) this.cancel();
+        const open = () => { useGameStore.getState().setMarketOpen(true); sfx.open(); };
+        for (const d of DIRS) {
+            const spot: Coord = { x: TERMINAL_CELL.x + d.x, y: TERMINAL_CELL.y + d.y };
+            if (!isOnIsland(spot.x, spot.y) || this.blocked.has(key(spot))) continue;
+            const path = findPath(this.playerCell, spot, this.blocked);
+            if (path.length === 0) continue;
+            this.pending = open;
+            this.path = path.slice(1);
+            this.busy = true;
+            this.drawPath(path);
+            this.step();
+            return;
+        }
+        open();
     }
 
     // ---------- игрок ----------
@@ -332,6 +598,8 @@ export class IslandScene extends Phaser.Scene {
         this.busy = false;
         this.tweens.killTweensOf(this.player);
         this.player.setScale(1);
+        const p = toPixel(this.playerCell);
+        this.player.setPosition(p.x, p.y);
     }
 
     private attack(node: ResourceNode) {
@@ -377,8 +645,7 @@ export class IslandScene extends Phaser.Scene {
     private collectUnderPlayer() {
         const st = useGameStore.getState();
         const c = this.playerCell;
-        const near = st.drops.filter((d) => Math.abs(d.x - c.x) <= PICK_RADIUS && Math.abs(d.y - c.y) <= PICK_RADIUS);
-        if (near.length === 0) return;
+        if (!st.drops.some((d) => Math.abs(d.x - c.x) <= PICK_RADIUS && Math.abs(d.y - c.y) <= PICK_RADIUS)) return;
         const got = st.pickDropsAt(c.x, c.y, 6);
         for (const d of got) {
             this.removeDropSprite(d.id, true);
@@ -391,19 +658,32 @@ export class IslandScene extends Phaser.Scene {
         const st = useGameStore.getState();
         if (!isBuilt(b)) {
             const cost = rushCost(b, Date.now());
-            if (st.rushBuilding(b.id)) { this.floatText(this.player.x, this.player.y - 24, '⚡ −' + cost + ' 💰', '#ffd700', 11); sfx.buy(); }
-            else { this.floatText(this.player.x, this.player.y - 24, 'Нужно ' + cost + ' 💰', '#ff8a8a', 11); sfx.error(); }
+            if (st.rushBuilding(b.id)) {
+                this.floatText(this.player.x, this.player.y - 24, '⚡ −' + cost + ' 💰', '#ffd700', 11);
+                sfx.buy();
+            } else {
+                this.floatText(this.player.x, this.player.y - 24, 'Нужно ' + cost + ' 💰', '#ff8a8a', 11);
+                sfx.error();
+            }
             return;
         }
-        const cells = footprint(b.type, b.x, b.y);
-        for (const c of cells) {
+        if (this.busy) this.cancel();
+        for (const c of footprint(b.type, b.x, b.y)) {
             for (const d of DIRS) {
                 const spot: Coord = { x: c.x + d.x, y: c.y + d.y };
                 if (!isOnIsland(spot.x, spot.y) || this.blocked.has(key(spot))) continue;
-                this.walkTo(spot, () => { useGameStore.getState().setInside(b.id); sfx.open(); });
+                const path = findPath(this.playerCell, spot, this.blocked);
+                if (path.length === 0) continue;
+                this.pending = () => { useGameStore.getState().setInside(b.id); sfx.open(); };
+                this.path = path.slice(1);
+                this.busy = true;
+                this.drawPath(path);
+                this.step();
                 return;
             }
         }
+        useGameStore.getState().setInside(b.id);
+        sfx.open();
     }
 
     private walkTo(cell: Coord, then: (() => void) | null) {
@@ -467,7 +747,10 @@ export class IslandScene extends Phaser.Scene {
             const badge = this.add.text(7, 6, cfg.badge, { fontSize: '8px' }).setOrigin(0.5);
             const carry = this.add.text(0, -13, '', { fontSize: '10px' }).setOrigin(0.5);
             root.add([shadow, body, face, badge, carry]);
-            const bot: Bot = { id: r.id, kind: r.kind, root, carry, cell: { ...spot }, path: [], carrying: null, targetNode: null, targetBuilding: null, busy: false };
+            const bot: Bot = {
+                id: r.id, kind: r.kind, root, carry, cell: { ...spot }, path: [],
+                carrying: null, targetNode: null, wantItem: null, sourceId: null, idleUntil: 0,
+            };
             this.bots.set(r.id, bot);
             this.botThink(bot);
         }
@@ -495,35 +778,66 @@ export class IslandScene extends Phaser.Scene {
         return true;
     }
 
+    private around(cells: Coord[], bot: Bot, done: () => void): boolean {
+        for (const c of cells) {
+            for (const d of DIRS) {
+                const spot: Coord = { x: c.x + d.x, y: c.y + d.y };
+                if (!isOnIsland(spot.x, spot.y) || this.blocked.has(key(spot))) continue;
+                if (this.botGo(bot, spot, done)) return true;
+            }
+        }
+        return false;
+    }
+
+    private botIdle(bot: Bot, ms: number) {
+        bot.idleUntil = Date.now() + ms;
+        this.time.delayedCall(ms, () => this.botThink(bot));
+    }
+
     private botThink(bot: Bot) {
         const st = useGameStore.getState();
+        const now = Date.now();
+        if (now < bot.idleUntil) {
+            this.time.delayedCall(bot.idleUntil - now, () => this.botThink(bot));
+            return;
+        }
+
         if (bot.kind === 'breaker') {
             const nodes = st.nodes
                 .map((n) => ({ n, d: Math.abs(n.x - bot.cell.x) + Math.abs(n.y - bot.cell.y) }))
                 .sort((a, b) => a.d - b.d);
             for (const c of nodes) {
-                for (const d of DIRS) {
-                    const spot: Coord = { x: c.n.x + d.x, y: c.n.y + d.y };
-                    if (!isOnIsland(spot.x, spot.y) || this.blocked.has(key(spot))) continue;
-                    bot.targetNode = c.n.id;
-                    if (this.botGo(bot, spot, () => this.botBreak(bot))) return;
-                }
+                bot.targetNode = c.n.id;
+                if (this.around([{ x: c.n.x, y: c.n.y }], bot, () => this.botBreak(bot))) return;
             }
-            this.time.delayedCall(2500, () => this.botThink(bot));
+            this.botIdle(bot, 2500);
             return;
         }
 
         if (bot.carrying) { this.botDeliver(bot); return; }
 
-        const builtOut = st.buildings.filter((b) => isBuilt(b) && (Object.keys(b.output) as ItemType[]).some((k) => (b.output[k] ?? 0) > 0));
-        for (const b of builtOut) {
-            for (const c of footprint(b.type, b.x, b.y)) {
-                for (const d of DIRS) {
-                    const spot: Coord = { x: c.x + d.x, y: c.y + d.y };
-                    if (!isOnIsland(spot.x, spot.y) || this.blocked.has(key(spot))) continue;
-                    bot.targetBuilding = b.id;
-                    if (this.botGo(bot, spot, () => this.botLoad(bot))) return;
-                }
+        const outBuildings = st.buildings.filter((b) => isBuilt(b) && !isStorage(b.type)
+            && (Object.keys(b.output) as ItemType[]).some((k) => (b.output[k] ?? 0) > 0));
+        for (const b of outBuildings) {
+            bot.sourceId = b.id;
+            bot.wantItem = null;
+            if (this.around(footprint(b.type, b.x, b.y), bot, () => this.botLoadOutput(bot))) return;
+        }
+
+        const consumers = st.buildings.filter((b) => isBuilt(b) && RECIPES[b.type]);
+        for (const store of st.buildings.filter((b) => isBuilt(b) && isStorage(b.type))) {
+            for (const slot of slotsOf(store)) {
+                const item = slot.item;
+                if (!item || slot.n <= 0) continue;
+                const need = consumers.some((c) => {
+                    const r = RECIPES[c.type];
+                    if (!r) return false;
+                    return (r.in[item] ?? 0) > 0 && (c.input[item] ?? 0) < BUFFER_CAP;
+                });
+                if (!need) continue;
+                bot.sourceId = store.id;
+                bot.wantItem = item;
+                if (this.around(footprint(store.type, store.x, store.y), bot, () => this.botLoadStored(bot))) return;
             }
         }
 
@@ -533,7 +847,7 @@ export class IslandScene extends Phaser.Scene {
         for (const c of drops) {
             if (this.botGo(bot, { x: c.d.x, y: c.d.y }, () => this.botPick(bot))) return;
         }
-        this.time.delayedCall(1800, () => this.botThink(bot));
+        this.botIdle(bot, 1800);
     }
 
     private botBreak(bot: Bot) {
@@ -569,64 +883,89 @@ export class IslandScene extends Phaser.Scene {
         this.botDeliver(bot);
     }
 
-    private botLoad(bot: Bot) {
+    private botLoadOutput(bot: Bot) {
         const st = useGameStore.getState();
-        const id = bot.targetBuilding;
-        const took = id ? st.takeOutput(id, ROBOTS.hauler.carry) : null;
+        const took = bot.sourceId ? st.takeOutput(bot.sourceId, ROBOTS.hauler.carry) : null;
         if (!took) { this.botThink(bot); return; }
         bot.carrying = took;
-        bot.targetBuilding = null;
+        bot.sourceId = null;
         bot.carry.setText(ITEMS[took.item].icon + (took.n > 1 ? took.n : ''));
         sfx.deposit();
         this.botDeliver(bot);
+    }
+
+    private botLoadStored(bot: Bot) {
+        const st = useGameStore.getState();
+        const took = bot.sourceId ? st.takeStored(bot.sourceId, ROBOTS.hauler.carry, bot.wantItem) : null;
+        if (!took) { this.botThink(bot); return; }
+        bot.carrying = took;
+        bot.sourceId = null;
+        bot.carry.setText(ITEMS[took.item].icon + (took.n > 1 ? took.n : ''));
+        sfx.deposit();
+        this.botDeliver(bot);
+    }
+
+    private targetCells(buildings: Building[], target: DeliverTarget): Coord[] {
+        if (target.kind === 'terminal') return [TERMINAL_CELL];
+        const b = buildings.find((x) => x.id === target.id);
+        return b ? footprint(b.type, b.x, b.y) : [];
     }
 
     private botDeliver(bot: Bot) {
         const st = useGameStore.getState();
         const load = bot.carrying;
         if (!load) { this.botThink(bot); return; }
-
-        const consumers = st.buildings.filter((b) => {
-            const r = RECIPES[b.type];
-            return isBuilt(b) && r && (r.in[load.item] ?? 0) > 0 && (b.input[load.item] ?? 0) < BUFFER_CAP;
-        });
         const isRaw = (RESOURCES as Record<string, unknown>)[load.item] !== undefined;
-        const targets: Coord[][] = isRaw ? consumers.map((b) => footprint(b.type, b.x, b.y)) : [];
-        for (const w of st.buildings.filter((b) => b.type === 'warehouse' && isBuilt(b))) targets.push(footprint(w.type, w.x, w.y));
-        targets.push([TERMINAL_CELL]);
 
-        for (let ti = 0; ti < targets.length; ti++) {
-            const cells = targets[ti];
-            for (const c of cells) {
-                for (const d of DIRS) {
-                    const spot: Coord = { x: c.x + d.x, y: c.y + d.y };
-                    if (!isOnIsland(spot.x, spot.y) || this.blocked.has(key(spot))) continue;
-                    const consumer = ti < consumers.length ? consumers[ti] : null;
-                    if (this.botGo(bot, spot, () => this.botUnload(bot, consumer ? consumer.id : null))) return;
-                }
+        const plan: DeliverTarget[] = [];
+        if (isRaw) {
+            for (const c of st.buildings) {
+                const r = RECIPES[c.type];
+                if (!isBuilt(c) || !r) continue;
+                if ((r.in[load.item] ?? 0) > 0 && (c.input[load.item] ?? 0) < BUFFER_CAP) plan.push({ kind: 'consumer', id: c.id });
             }
         }
-        this.botUnload(bot, null);
+        for (const w of st.buildings) {
+            if (isBuilt(w) && isStorage(w.type) && storeAccepts(slotsOf(w), load.item)) plan.push({ kind: 'storage', id: w.id });
+        }
+        if (!isRaw) plan.push({ kind: 'terminal' });
+
+        for (const target of plan) {
+            const cells = this.targetCells(st.buildings, target);
+            if (this.around(cells, bot, () => this.botUnload(bot, target))) return;
+        }
+
+        if (isRaw) {
+            const made = st.dropBack(load.item as ResourceType, load.n, bot.cell.x, bot.cell.y);
+            for (const d of made) this.addDropSprite(d);
+            this.floatText(bot.root.x, bot.root.y - 16, 'нет места — лежит', '#f6ad55', 10);
+            bot.carrying = null;
+            bot.carry.setText('');
+            this.botIdle(bot, 6000);
+            return;
+        }
+        this.botUnload(bot, { kind: 'terminal' });
     }
 
-    private botUnload(bot: Bot, buildingId: string | null) {
+    private botUnload(bot: Bot, target: DeliverTarget) {
         const st = useGameStore.getState();
         const load = bot.carrying;
         if (load) {
             let left = load.n;
-            if (buildingId) left -= st.depositBuilding(buildingId, load.item, load.n);
+            if (target.kind !== 'terminal') left -= st.depositBuilding(target.id, load.item, load.n);
             if (left > 0) st.addStock(load.item, left);
             this.floatText(bot.root.x, bot.root.y - 16, '+' + load.n + ' ' + ITEMS[load.item].icon, '#7ef0b2', 10);
-            this.burst(bot.root.x, bot.root.y, 0x63b3ed, 5);
+            this.burst(bot.root.x, bot.root.y, target.kind === 'storage' ? 0x4fd1c5 : 0x63b3ed, 5);
             sfx.deposit();
         }
         bot.carrying = null;
         bot.carry.setText('');
-        bot.targetBuilding = null;
+        bot.wantItem = null;
+        bot.sourceId = null;
         this.botThink(bot);
     }
 
-    // ---------- здания ----------
+    // ---------- размещение ----------
 
     private isReserved(type: BuildingType, cell: Coord): boolean {
         return footprint(type, cell.x, cell.y).some((c) => isReservedCell(c.x, c.y));
@@ -644,21 +983,68 @@ export class IslandScene extends Phaser.Scene {
         sfx.place();
     }
 
-    private drawGhost(type: BuildingType, cell: Coord) {
+    private drawGhost(cell: Coord) {
+        const st = useGameStore.getState();
         this.ghost.clear();
-        const cfg = BUILDINGS[type];
-        const ok = !this.isReserved(type, cell)
-            && canPlace(type, cell.x, cell.y, this.blocked, this.playerCell)
-            && useGameStore.getState().money >= cfg.price;
+        if (!st.tool) return;
         const a = toPixel(cell);
-        const px = a.x - TILE_SIZE / 2;
-        const py = a.y - TILE_SIZE / 2;
+        const half = TILE_SIZE / 2;
+
+        if (st.tool.kind === 'demolish') {
+            const k = key(cell);
+            const hit = !!st.belts[k] || !!st.splitters[k] || !!buildingAt(st.buildings, cell.x, cell.y);
+            this.ghost.lineStyle(2, hit ? 0xff5a5a : 0x5a6b82, 0.95);
+            this.ghost.strokeRect(a.x - half, a.y - half, TILE_SIZE, TILE_SIZE);
+            if (hit) {
+                this.ghost.lineBetween(a.x - 5, a.y - 5, a.x + 5, a.y + 5);
+                this.ghost.lineBetween(a.x + 5, a.y - 5, a.x - 5, a.y + 5);
+            }
+            return;
+        }
+
+        if (st.tool.kind === 'belt' || st.tool.kind === 'splitter') {
+            const k = key(cell);
+            const free = isOnIsland(cell.x, cell.y) && !this.blocked.has(k) && !isReservedCell(cell.x, cell.y) && !st.splitters[k];
+            const price = st.tool.kind === 'belt' ? BELT.price : SPLITTER.price;
+            const ok = free && (st.money >= price || !!st.belts[k]) && st.level >= BELT.unlockLevel;
+            const col = ok ? (st.tool.kind === 'splitter' ? 0x9fd8ff : 0x4fd1c5) : 0xe53e3e;
+            this.ghost.fillStyle(col, 0.22);
+            this.ghost.fillRect(a.x - half + 1, a.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            this.ghost.lineStyle(2, col, 0.95);
+            this.ghost.strokeRect(a.x - half + 1, a.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            const v = DIR_VEC[st.beltDir];
+            if (st.tool.kind === 'belt') {
+                const px = -v.y;
+                const py = v.x;
+                this.ghost.fillStyle(ok ? 0x9ff5ec : 0xffb3b3, 0.95);
+                this.ghost.fillTriangle(
+                    a.x + v.x * 6, a.y + v.y * 6,
+                    a.x + px * 5 - v.x * 3, a.y + py * 5 - v.y * 3,
+                    a.x - px * 5 - v.x * 3, a.y - py * 5 - v.y * 3,
+                );
+            } else {
+                for (const o of splitterOuts(st.beltDir)) {
+                    const ov = DIR_VEC[o.dir];
+                    this.ghost.lineStyle(2, col, 0.95);
+                    this.ghost.lineBetween(a.x, a.y, a.x + ov.x * half, a.y + ov.y * half);
+                }
+                this.ghost.fillStyle(col, 1);
+                this.ghost.fillCircle(a.x, a.y, 3);
+            }
+            return;
+        }
+
+        const cfg = BUILDINGS[st.tool.type];
+        const ok = !this.isReserved(st.tool.type, cell)
+            && canPlace(st.tool.type, cell.x, cell.y, this.blocked, this.playerCell)
+            && st.money >= cfg.price
+            && !footprint(st.tool.type, cell.x, cell.y).some((c) => st.belts[key(c)] || st.splitters[key(c)]);
         const w = cfg.w * TILE_SIZE;
         const h = cfg.h * TILE_SIZE;
         this.ghost.fillStyle(ok ? 0x48bb78 : 0xe53e3e, 0.4);
-        this.ghost.fillRect(px, py, w, h);
+        this.ghost.fillRect(a.x - half, a.y - half, w, h);
         this.ghost.lineStyle(2, ok ? 0x48bb78 : 0xe53e3e, 0.9);
-        this.ghost.strokeRect(px, py, w, h);
+        this.ghost.strokeRect(a.x - half, a.y - half, w, h);
     }
 
     private addBuildingSprite(b: Building) {
@@ -671,10 +1057,10 @@ export class IslandScene extends Phaser.Scene {
         const cx = px + w / 2;
         const cy = py + h / 2;
         const root = this.add.container(0, 0).setDepth(3);
-        const body = this.add.rectangle(cx, cy, w - 2, h - 2, cfg.color, 0.92).setStrokeStyle(2, 0xffffff, 0.45);
+        const body = this.add.rectangle(cx, cy, w - 2, h - 2, cfg.color, 0.92).setStrokeStyle(2, isStorage(b.type) ? 0x4fd1c5 : 0xffffff, isStorage(b.type) ? 0.8 : 0.45);
         const icon = this.add.text(cx, cy, cfg.icon, { fontSize: Math.round(Math.min(w, h) * 0.45) + 'px' }).setOrigin(0.5);
         const bar = this.add.graphics();
-        const status = this.add.text(px + w - 4, py - 6, '', { fontSize: '10px', color: '#ffd700', stroke: '#000', strokeThickness: 2 }).setOrigin(1, 1).setVisible(false);
+        const status = this.add.text(px + w - 3, py - 6, '', { fontSize: '9px', color: '#9ff5ec', stroke: '#000', strokeThickness: 2 }).setOrigin(1, 1).setVisible(false);
         root.add([body, icon, bar, status]);
         const done = isBuilt(b);
         root.setAlpha(done ? 1 : 0.65);
@@ -691,7 +1077,7 @@ export class IslandScene extends Phaser.Scene {
         s.bar.fillStyle(0x000000, 0.6);
         s.bar.fillRect(px + 2, py, w - 4, 4);
         s.bar.fillStyle(color, 1);
-        s.bar.fillRect(px + 2, py, (w - 4) * t, 4);
+        s.bar.fillRect(px + 2, py, Math.max(0, w - 4) * Phaser.Math.Clamp(t, 0, 1), 4);
     }
 
     // ---------- эффекты ----------

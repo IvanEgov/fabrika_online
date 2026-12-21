@@ -5,6 +5,7 @@ import { GameUI } from './components/GameUI';
 import { BuildPanel } from './components/BuildPanel';
 import { MarketPanel } from './components/MarketPanel';
 import { BuildingModal } from './components/BuildingModal';
+import { FlowModal } from './components/FlowModal';
 import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
             <BuildPanel />
             <MarketPanel />
             <BuildingModal />
+            <FlowModal />
             <WelcomeCard />
             <VictoryModal />
         </div>
