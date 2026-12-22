@@ -1,32 +1,29 @@
 export type ResourceType = 'wood' | 'stone' | 'iron' | 'food' | 'water' | 'animal';
-export type ProductType = 'brick' | 'ingot' | 'tools' | 'plank' | 'glass' | 'circuit';
+
+export type ProductType =
+    | 'plank' | 'brick' | 'glass' | 'ingot' | 'bread' | 'oil' | 'plastic'
+    | 'steel' | 'tools' | 'circuit' | 'chip' | 'car' | 'plane' | 'nanite';
+
 export type BoostType = 'boost_speed' | 'boost_yield' | 'boost_eff';
 export type ItemType = ResourceType | ProductType | BoostType;
+
 export type BuildingType =
-    // Производство (существующие)
-    | 'furnace' | 'sawmill' | 'glassworks' | 'lab' | 'smelter' | 'workshop' | 'megafurnace'
-    // Хранение (существующие)
-    | 'store1' | 'warehouse' | 'store9'
-    // Новые производственные
-    | 'bakery' | 'farm' | 'well' | 'quarry' | 'mine' | 'oil_rig' | 'chemical_plant' | 'steel_mill'
-    | 'electronics_factory' | 'car_factory' | 'plane_factory' | 'nanotech_lab'
-    // Новые склады
-    | 'silo' | 'tank_farm' | 'mega_warehouse'
-    // Энергия
-    | 'windmill' | 'water_wheel' | 'steam_engine' | 'generator' | 'solar_panel' | 'nuclear_plant' | 'fusion_reactor'
-    // Наука
+    | 'farm' | 'well' | 'quarry' | 'mine' | 'oil_rig'
+    | 'furnace' | 'sawmill' | 'bakery' | 'smelter' | 'glassworks' | 'workshop' | 'lab' | 'megafurnace'
+    | 'chemical_plant' | 'steel_mill' | 'electronics_factory' | 'car_factory' | 'nanotech_lab' | 'plane_factory'
+    | 'store1' | 'silo' | 'warehouse' | 'tank_farm' | 'bunker' | 'store9' | 'mega_warehouse'
+    | 'windmill' | 'water_wheel' | 'steam_engine' | 'generator' | 'solar_panel' | 'shield_generator'
+    | 'nuclear_plant' | 'fusion_reactor'
     | 'library' | 'university' | 'observatory' | 'data_center' | 'ai_core'
-    // Оборона
-    | 'wall' | 'tower' | 'barracks' | 'bunker' | 'shield_generator'
-    // Декор
+    | 'wall' | 'tower' | 'barracks'
     | 'fountain' | 'garden' | 'statue' | 'lamp'
-    // Особые
     | 'market_stall' | 'bank' | 'spaceport';
 
 export type RobotKind = 'breaker' | 'hauler';
 export type PlayMode = 'move' | 'break';
 export type Dir = 'N' | 'E' | 'S' | 'W';
 export type Turn = 'left' | 'straight' | 'right';
+
 export type SkillKey =
     | 'power' | 'mining_speed' | 'craft_speed' | 'yield_boost' | 'energy_eff'
     | 'furnace_master' | 'smelter_master' | 'lab_master' | 'auto_boost' | 'overclock'
@@ -38,21 +35,15 @@ export type SkillKey =
     | 'defense' | 'wall_master' | 'trap_master' | 'guard_robots' | 'alertness';
 
 export type Skills = Record<SkillKey, number>;
+
 export type TechId =
-    // Камень
-    | 'logging' | 'masonry' | 'hydraulics' | 'fire' | 'pottery' | 'agriculture'
-    // Бронза
-    | 'glassmaking' | 'mechanics' | 'logistics1' | 'bronze_work' | 'wheel' | 'writing' | 'sailing'
-    // Железо
-    | 'electronics' | 'geology' | 'trade1' | 'iron_work' | 'construction' | 'currency' | 'mathematics'
-    // Индустриальная
-    | 'automation' | 'industry' | 'steam' | 'railway' | 'chemistry' | 'banking' | 'factory'
-    // Электрическая
-    | 'electricity' | 'radio' | 'combustion' | 'mass_production' | 'flight'
-    // Цифровая
-    | 'computers' | 'internet' | 'robotics' | 'ai'
-    // Космическая
-    | 'rocketry' | 'satellites' | 'space_station' | 'megaproject';
+    | 'fire' | 'logging' | 'masonry' | 'pottery' | 'hydraulics' | 'agriculture'
+    | 'bronze_work' | 'glassmaking' | 'mechanics' | 'wheel' | 'logistics1' | 'writing' | 'sailing'
+    | 'iron_work' | 'electronics' | 'geology' | 'construction' | 'currency' | 'trade1' | 'mathematics'
+    | 'steam' | 'chemistry' | 'factory' | 'banking' | 'railway' | 'industry' | 'automation'
+    | 'electricity' | 'combustion' | 'mass_production' | 'radio' | 'flight' | 'fortification'
+    | 'computers' | 'internet' | 'robotics' | 'ai' | 'nanotech' | 'solar'
+    | 'rocketry' | 'nuclear' | 'satellites' | 'fusion' | 'space_station' | 'megaproject';
 
 export interface Tech {
     id: TechId;
@@ -68,11 +59,7 @@ export interface Tech {
     effects: string[];
 }
 
-export interface Research {
-    id: TechId;
-    startedAt: number;
-    ms: number;
-}
+export interface Research { id: TechId; startedAt: number; ms: number; }
 
 export type Tool =
     | { kind: 'build'; type: BuildingType }

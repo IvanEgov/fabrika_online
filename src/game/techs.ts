@@ -1,205 +1,58 @@
 ﻿import type { BuildingType, ItemType, Tech, TechId } from './types';
 import { MARKET_SPREAD, BELT } from './config';
 
-
 export const TECHS: Tech[] = [
-    {
-        id: 'logging', name: 'Лесозаготовка', icon: '🪚', tier: 0, slot: 0, req: [],
-        money: 250, cost: { wood: 25 }, ms: 30000,
-        desc: 'Пилы и распиловка: дерево перестаёт быть просто сырьём.',
-        effects: ['Открывает 🪚 Лесопилку', 'Доски 🪵 — новый товар'],
-    },
-    {
-        id: 'masonry', name: 'Каменная кладка', icon: '🧱', tier: 0, slot: 1, req: [],
-        money: 300, cost: { stone: 30, brick: 10 }, ms: 35000,
-        desc: 'Раствор и кладка позволяют строить хранилища в несколько ярусов.',
-        effects: ['Открывает 🏬 Депо (9 ячеек)'],
-    },
-    {
-        id: 'hydraulics', name: 'Гидравлика', icon: '💧', tier: 0, slot: 2, req: [],
-        money: 280, cost: { water: 20, food: 15 }, ms: 30000,
-        desc: 'Водяные колёса дают фабрике дешёвую энергию.',
-        effects: ['Реген энергии быстрее на 25%', '+5 к максимуму энергии'],
-    },
-    {
-        id: 'glassmaking', name: 'Стеклоделие', icon: '🔷', tier: 1, slot: 0, req: ['logging', 'masonry'],
-        money: 500, cost: { brick: 25, plank: 20 }, ms: 60000,
-        desc: 'Высокотемпературные печи плавят камень в прозрачное стекло.',
-        effects: ['Открывает 🔷 Стекольню', 'Стекло — новый товар'],
-    },
-    {
-        id: 'mechanics', name: 'Механика', icon: '⚙️', tier: 1, slot: 1, req: ['logging'],
-        money: 600, cost: { ingot: 20, plank: 15 }, ms: 65000,
-        desc: 'Передачи и подшипники ускоряют каждый станок на острове.',
-        effects: ['+20% скорость всего производства'],
-    },
-    {
-        id: 'logistics1', name: 'Логистика I', icon: '🤖', tier: 1, slot: 2, req: ['masonry'],
-        money: 550, cost: { brick: 15, ingot: 10 }, ms: 60000,
-        desc: 'Маршруты, очереди и диспетчеризация роботов.',
-        effects: ['+2 к лимиту роботов каждого типа', '+25% скорость лент'],
-    },
-    {
-        id: 'electronics', name: 'Электроника', icon: '💠', tier: 2, slot: 0, req: ['glassmaking', 'mechanics'],
-        money: 900, cost: { glass: 20, ingot: 20 }, ms: 90000,
-        desc: 'Стекло и металл становятся основой для микросхем.',
-        effects: ['Открывает ⚗️ Лабораторию', 'Микросхемы 💠 — новый товар'],
-    },
-    {
-        id: 'geology', name: 'Геология', icon: '⛏️', tier: 2, slot: 1, req: ['glassmaking'],
-        money: 800, cost: { stone: 30, glass: 20 }, ms: 85000,
-        desc: 'Ты знаешь, где трещина в породе — и бьёшь именно туда.',
-        effects: ['−1 удар до разрушения узла', '+1 ресурс с каждого узла'],
-    },
-    {
-        id: 'trade1', name: 'Торговые пути', icon: '💰', tier: 2, slot: 2, req: ['logistics1'],
-        money: 850, cost: { plank: 25, glass: 15 }, ms: 85000,
-        desc: 'Свои караваны вместо посредников на рынке.',
-        effects: ['+12% выручка на рынке', 'Спред покупки 1.15 → 1.08'],
-    },
-    {
-        id: 'automation', name: 'Автоматизация', icon: '🔗', tier: 3, slot: 0, req: ['electronics', 'logistics1'],
-        money: 1400, cost: { circuit: 15, ingot: 25 }, ms: 140000,
-        desc: 'Фабрика перестаёт нуждаться в человеке.',
-        effects: ['+30% скорость лент', '+2 носильщика к лимиту', '+2 к грузу носильщика'],
-    },
-    {
-        id: 'industry', name: 'Индустриализация', icon: '🏭', tier: 3, slot: 1, req: ['electronics', 'geology'],
-        money: 1600, cost: { circuit: 30, brick: 30 }, ms: 150000,
-        desc: 'Пар, конвейер и стандарт: масштаб вместо ремесла.',
-        effects: ['+25% скорость производства', '+10 к максимуму энергии'],
-    },
-    {
-        id: 'megaproject', name: 'Мегапроект', icon: '🏆', tier: 3, slot: 2, req: ['automation', 'industry', 'trade1'],
-        money: 2500, cost: { circuit: 50, ingot: 40, brick: 40 }, ms: 180000,
-        desc: 'Венец инженерной мысли острова. Империя достроена.',
-        effects: ['+50% выручка на рынке', '🏆 Финальная технология'],
-    },
-    // ===== ЭПОХА КАМНЯ (3 новых) =====
-    {
-        id: 'fire', name: 'Огонь', icon: '🔥', tier: 0, slot: 3, req: [], money: 200, cost: { wood: 15 }, ms: 25000,
-        desc: 'Контроль огня открывает путь к металлургии', effects: ['+10% скорость добычи']
-    },
-    {
-        id: 'pottery', name: 'Гончарство', icon: '🏺', tier: 0, slot: 4, req: [], money: 220, cost: { stone: 20 }, ms: 28000,
-        desc: 'Глиняная посуда для хранения', effects: ['+1 слот в складах']
-    },
-    {
-        id: 'agriculture', name: 'Земледелие', icon: '🌾', tier: 0, slot: 5, req: ['fire'], money: 300, cost: { food: 20, water: 10 }, ms: 35000,
-        desc: 'Еда восстанавливает энергию быстрее', effects: ['+25% регенерация энергии']
-    },
+    { id: 'fire', name: 'Огонь', icon: '🔥', tier: 0, slot: 0, req: [], money: 180, cost: { wood: 15 }, ms: 22000, desc: 'Первая технология человечества.', effects: ['Открывает 🔥 Печь', '+5% скорость цехов'] },
+    { id: 'logging', name: 'Лесозаготовка', icon: '🪚', tier: 0, slot: 1, req: [], money: 250, cost: { wood: 25 }, ms: 30000, desc: 'Пилы превращают дерево в доски.', effects: ['Открывает 🪚 Лесопилку'] },
+    { id: 'masonry', name: 'Каменная кладка', icon: '🧱', tier: 0, slot: 2, req: [], money: 300, cost: { stone: 30, brick: 8 }, ms: 35000, desc: 'Раствор и кладка для больших хранилищ.', effects: ['Открывает 🏬 Депо и 🌽 Силос'] },
+    { id: 'pottery', name: 'Гончарство', icon: '🏺', tier: 0, slot: 3, req: [], money: 220, cost: { stone: 20 }, ms: 26000, desc: 'Глиняная тара для хранения.', effects: ['+10 к вместимости ячейки'] },
+    { id: 'hydraulics', name: 'Гидравлика', icon: '💧', tier: 0, slot: 4, req: [], money: 280, cost: { water: 20, food: 12 }, ms: 30000, desc: 'Водяные колёса дают даровую энергию.', effects: ['Открывает 🪣 Колодец и 💧 Колесо', '+5 макс. энергии'] },
+    { id: 'agriculture', name: 'Земледелие', icon: '🌾', tier: 0, slot: 5, req: ['fire'], money: 300, cost: { food: 20, water: 10 }, ms: 34000, desc: 'Поля кормят фабрику.', effects: ['Открывает 🌾 Ферму и 🥖 Пекарню'] },
 
-    // ===== ЭПОХА БРОНЗЫ (4 новых) =====
-    {
-        id: 'bronze_work', name: 'Бронзовое дело', icon: '🥉', tier: 1, slot: 3, req: ['logging'], money: 550, cost: { iron: 15, stone: 20 }, ms: 60000,
-        desc: 'Сплавы прочнее камня', effects: ['+15% урон по узлам']
-    },
-    {
-        id: 'wheel', name: 'Колесо', icon: '🛞', tier: 1, slot: 4, req: ['masonry'], money: 600, cost: { wood: 30, plank: 10 }, ms: 65000,
-        desc: 'Транспорт становится быстрее', effects: ['+20% скорость роботов']
-    },
-    {
-        id: 'writing', name: 'Письменность', icon: '📜', tier: 1, slot: 5, req: ['pottery'], money: 500, cost: { food: 15 }, ms: 55000,
-        desc: 'Записи ускоряют науку', effects: ['+15% скорость исследований']
-    },
-    {
-        id: 'sailing', name: 'Мореплавание', icon: '⛵', tier: 1, slot: 6, req: ['hydraulics', 'wheel'], money: 700, cost: { plank: 25, water: 20 }, ms: 75000,
-        desc: 'Открывает путь к другим островам', effects: ['Открывает Архипелаг']
-    },
+    { id: 'bronze_work', name: 'Бронзовое дело', icon: '🥉', tier: 1, slot: 0, req: ['fire'], money: 520, cost: { iron: 12, stone: 20 }, ms: 55000, desc: 'Сплавы прочнее камня.', effects: ['−1 удар до разрушения узла'] },
+    { id: 'glassmaking', name: 'Стеклоделие', icon: '🔷', tier: 1, slot: 1, req: ['logging', 'masonry'], money: 500, cost: { brick: 20, plank: 12 }, ms: 60000, desc: 'Высокие печи плавят камень в стекло.', effects: ['Открывает 🔷 Стекольню'] },
+    { id: 'mechanics', name: 'Механика', icon: '⚙️', tier: 1, slot: 2, req: ['logging'], money: 600, cost: { ingot: 12, plank: 12 }, ms: 65000, desc: 'Передачи и подшипники ускоряют станки.', effects: ['+20% скорость цехов', 'Открывает 🌬️ Мельницу'] },
+    { id: 'wheel', name: 'Колесо', icon: '🛞', tier: 1, slot: 3, req: ['masonry'], money: 560, cost: { wood: 30, plank: 10 }, ms: 58000, desc: 'Транспорт становится быстрее.', effects: ['+20% скорость роботов', '+1 к грузу'] },
+    { id: 'logistics1', name: 'Логистика I', icon: '🤖', tier: 1, slot: 4, req: ['masonry'], money: 550, cost: { brick: 15, ingot: 8 }, ms: 60000, desc: 'Маршруты и диспетчеризация.', effects: ['+2 к лимиту роботов', '+25% скорость лент'] },
+    { id: 'writing', name: 'Письменность', icon: '📜', tier: 1, slot: 5, req: ['pottery'], money: 480, cost: { food: 15, plank: 8 }, ms: 52000, desc: 'Записи ускоряют науку.', effects: ['Открывает 📚 Библиотеку', '+15% скорость исследований'] },
+    { id: 'sailing', name: 'Мореплавание', icon: '⛵', tier: 1, slot: 6, req: ['hydraulics', 'wheel'], money: 700, cost: { plank: 25, water: 20 }, ms: 72000, desc: 'Путь к другим островам.', effects: ['−15% цена расширения острова'] },
 
-    // ===== ЭПОХА ЖЕЛЕЗА (4 новых) =====
-    {
-        id: 'iron_work', name: 'Кузнечное дело', icon: '⚒️', tier: 2, slot: 3, req: ['bronze_work'], money: 900, cost: { iron: 30, brick: 20 }, ms: 90000,
-        desc: 'Железо прочнее бронзы', effects: ['+25% скорость производства']
-    },
-    {
-        id: 'construction', name: 'Архитектура', icon: '🏛️', tier: 2, slot: 4, req: ['masonry', 'iron_work'], money: 1000, cost: { brick: 40, plank: 20 }, ms: 95000,
-        desc: 'Большие и прочные здания', effects: ['-20% стоимость зданий']
-    },
-    {
-        id: 'currency', name: 'Деньги', icon: '🪙', tier: 2, slot: 5, req: ['trade1'], money: 950, cost: { iron: 20 }, ms: 90000,
-        desc: 'Стандартизированная валюта', effects: ['+20% выручка на рынке']
-    },
-    {
-        id: 'mathematics', name: 'Математика', icon: '📐', tier: 2, slot: 6, req: ['writing'], money: 1100, cost: { glass: 15 }, ms: 100000,
-        desc: 'Точные расчёты для инженерии', effects: ['Открывает Инженерные здания']
-    },
+    { id: 'iron_work', name: 'Кузнечное дело', icon: '⚒️', tier: 2, slot: 0, req: ['bronze_work'], money: 900, cost: { iron: 25, brick: 18 }, ms: 88000, desc: 'Железо прочнее бронзы.', effects: ['Открывает ⚙️ Плавильню', '+15% скорость цехов'] },
+    { id: 'electronics', name: 'Электроника', icon: '💠', tier: 2, slot: 1, req: ['glassmaking', 'mechanics'], money: 900, cost: { glass: 18, ingot: 16 }, ms: 90000, desc: 'Стекло и металл становятся микросхемами.', effects: ['Открывает ⚗️ Лабораторию'] },
+    { id: 'geology', name: 'Геология', icon: '🔬', tier: 2, slot: 2, req: ['glassmaking'], money: 800, cost: { stone: 30, glass: 14 }, ms: 84000, desc: 'Ты знаешь, где трещина в породе.', effects: ['Открывает ⛏️ Каменоломню и 🕳️ Шахту', '+1 ресурс с узла'] },
+    { id: 'construction', name: 'Архитектура', icon: '🏛️', tier: 2, slot: 3, req: ['masonry', 'iron_work'], money: 1000, cost: { brick: 35, plank: 18 }, ms: 95000, desc: 'Большие и прочные здания.', effects: ['−20% цена построек', 'Открывает 🏢 Мегасклад'] },
+    { id: 'currency', name: 'Деньги', icon: '🪙', tier: 2, slot: 4, req: ['writing'], money: 950, cost: { ingot: 14, bread: 10 }, ms: 86000, desc: 'Единая валюта для торговли.', effects: ['Открывает 🏪 Лавку', '+15% выручка'] },
+    { id: 'trade1', name: 'Торговые пути', icon: '💰', tier: 2, slot: 5, req: ['logistics1', 'currency'], money: 850, cost: { plank: 20, glass: 12 }, ms: 85000, desc: 'Свои караваны вместо посредников.', effects: ['+12% выручка', 'Спред 1.15 → 1.08'] },
+    { id: 'mathematics', name: 'Математика', icon: '📐', tier: 2, slot: 6, req: ['writing'], money: 1100, cost: { glass: 14, bread: 12 }, ms: 98000, desc: 'Точные расчёты для инженерии.', effects: ['Открывает 🎓 Университет', '+20% скорость исследований'] },
 
-    // ===== ИНДУСТРИАЛЬНАЯ ЭПОХА (5 новых) =====
-    {
-        id: 'steam', name: 'Паровой двигатель', icon: '🚂', tier: 3, slot: 3, req: ['iron_work', 'mechanics'], money: 1600, cost: { ingot: 30, brick: 30 }, ms: 140000,
-        desc: 'Пар движет машины', effects: ['+30% скорость лент']
-    },
-    {
-        id: 'railway', name: 'Железная дорога', icon: '🛤️', tier: 3, slot: 4, req: ['steam', 'construction'], money: 1800, cost: { iron: 50, plank: 30 }, ms: 150000,
-        desc: 'Быстрая доставка грузов', effects: ['Открывает Поезда']
-    },
-    {
-        id: 'chemistry', name: 'Химия', icon: '🧪', tier: 3, slot: 5, req: ['electronics'], money: 1700, cost: { glass: 25, water: 30 }, ms: 145000,
-        desc: 'Новые материалы и удобрения', effects: ['Открывает Химический завод']
-    },
-    {
-        id: 'banking', name: 'Банковское дело', icon: '🏦', tier: 3, slot: 6, req: ['currency'], money: 1500, cost: { brick: 25 }, ms: 130000,
-        desc: 'Кредиты и инвестиции', effects: ['Открывает Банк']
-    },
-    {
-        id: 'factory', name: 'Фабричная система', icon: '🏭', tier: 3, slot: 7, req: ['steam', 'automation'], money: 2000, cost: { ingot: 40, plank: 20 }, ms: 170000,
-        desc: 'Конвейерное производство', effects: ['+50% скорость цехов']
-    },
+    { id: 'steam', name: 'Паровой двигатель', icon: '🚂', tier: 3, slot: 0, req: ['iron_work', 'mechanics'], money: 1600, cost: { ingot: 28, brick: 26 }, ms: 140000, desc: 'Пар движет машины.', effects: ['Открывает 🚂 Паровую машину', '+20% скорость лент'] },
+    { id: 'chemistry', name: 'Химия', icon: '🧪', tier: 3, slot: 1, req: ['electronics'], money: 1700, cost: { glass: 22, water: 28 }, ms: 145000, desc: 'Новые материалы из нефти.', effects: ['Открывает 🛢️ Нефтевышку и 🧪 Химзавод'] },
+    { id: 'factory', name: 'Фабричная система', icon: '🏭', tier: 3, slot: 2, req: ['steam', 'mechanics'], money: 2000, cost: { ingot: 34, plank: 20 }, ms: 165000, desc: 'Конвейерное производство.', effects: ['Открывает 🏭 Мега-печь', '+30% скорость цехов'] },
+    { id: 'banking', name: 'Банковское дело', icon: '🏦', tier: 3, slot: 3, req: ['currency'], money: 1500, cost: { brick: 24, bread: 14 }, ms: 130000, desc: 'Кредиты и пассивный доход.', effects: ['Открывает 🏦 Банк', '+2 💰/мин'] },
+    { id: 'railway', name: 'Железная дорога', icon: '🛤️', tier: 3, slot: 4, req: ['steam', 'construction'], money: 1800, cost: { steel: 8, plank: 26 }, ms: 150000, desc: 'Быстрая доставка грузов.', effects: ['+30% скорость роботов', '+2 к грузу'] },
+    { id: 'industry', name: 'Индустриализация', icon: '🏗️', tier: 3, slot: 5, req: ['factory', 'geology'], money: 1600, cost: { circuit: 10, brick: 28 }, ms: 150000, desc: 'Масштаб вместо ремесла.', effects: ['Открывает 🏗️ Сталелитейный', '+25% цехов', '+10 энергии'] },
+    { id: 'automation', name: 'Автоматизация', icon: '🔗', tier: 3, slot: 6, req: ['electronics', 'logistics1'], money: 1400, cost: { circuit: 12, ingot: 22 }, ms: 140000, desc: 'Фабрика работает без человека.', effects: ['+30% скорость лент', '+2 робота', '+2 к грузу'] },
 
-    // ===== ЭЛЕКТРИЧЕСКАЯ ЭПОХА (5 новых) =====
-    {
-        id: 'electricity', name: 'Электричество', icon: '⚡', tier: 4, slot: 3, req: ['chemistry', 'steam'], money: 2500, cost: { ingot: 50, glass: 30 }, ms: 200000,
-        desc: 'Свет и энергия для всего', effects: ['Открывает Генераторы']
-    },
-    {
-        id: 'radio', name: 'Радио', icon: '📻', tier: 4, slot: 4, req: ['electricity', 'electronics'], money: 2600, cost: { circuit: 20 }, ms: 210000,
-        desc: 'Связь на расстоянии', effects: ['Открывает Радиовышку']
-    },
-    {
-        id: 'combustion', name: 'ДВС', icon: '🚗', tier: 4, slot: 5, req: ['chemistry', 'factory'], money: 2700, cost: { ingot: 40, tools: 20 }, ms: 220000,
-        desc: 'Мобильный транспорт', effects: ['Открывает Грузовики']
-    },
-    {
-        id: 'mass_production', name: 'Массовое производство', icon: '📦', tier: 4, slot: 6, req: ['factory'], money: 2800, cost: { brick: 50, plank: 30 }, ms: 230000,
-        desc: 'Больше за меньшее время', effects: ['+40% ёмкость складов']
-    },
-    {
-        id: 'flight', name: 'Авиация', icon: '✈️', tier: 4, slot: 7, req: ['combustion', 'radio'], money: 3000, cost: { ingot: 60, circuit: 25 }, ms: 250000,
-        desc: 'Доставка по воздуху', effects: ['Открывает Аэропорт']
-    },
+    { id: 'electricity', name: 'Электричество', icon: '⚡', tier: 4, slot: 0, req: ['chemistry', 'steam'], money: 2500, cost: { ingot: 44, glass: 26 }, ms: 200000, desc: 'Свет и энергия для всего острова.', effects: ['Открывает ⚡ Генератор', '+50% реген энергии'] },
+    { id: 'combustion', name: 'ДВС', icon: '🚗', tier: 4, slot: 1, req: ['chemistry', 'factory'], money: 2700, cost: { steel: 14, tools: 12 }, ms: 215000, desc: 'Мобильный транспорт.', effects: ['Открывает 🚗 Автозавод', '+25% скорость роботов'] },
+    { id: 'mass_production', name: 'Массовое производство', icon: '📦', tier: 4, slot: 2, req: ['factory'], money: 2800, cost: { brick: 44, plank: 28 }, ms: 225000, desc: 'Больше за меньшее время.', effects: ['+40 к вместимости ячейки', '+20% цехов'] },
+    { id: 'radio', name: 'Радио', icon: '📻', tier: 4, slot: 3, req: ['electricity', 'electronics'], money: 2600, cost: { circuit: 18, glass: 16 }, ms: 205000, desc: 'Связь на расстоянии.', effects: ['Открывает 🔭 Обсерваторию', '+20% исследований'] },
+    { id: 'flight', name: 'Авиация', icon: '✈️', tier: 4, slot: 4, req: ['combustion', 'radio'], money: 3000, cost: { steel: 20, circuit: 18 }, ms: 245000, desc: 'Доставка по воздуху.', effects: ['Открывает ✈️ Авиастроение', '−20% расширение'] },
+    { id: 'fortification', name: 'Фортификация', icon: '🛡️', tier: 4, slot: 5, req: ['construction'], money: 1900, cost: { brick: 30, steel: 6 }, ms: 150000, desc: 'Башни сами добывают ресурсы.', effects: ['Открывает 🗼 Башню, 🧱 Стену, ⚔️ Казармы, 🏰 Бункер'] },
 
-    // ===== ЦИФРОВАЯ ЭПОХА (4 новых) =====
-    {
-        id: 'computers', name: 'Компьютеры', icon: '💻', tier: 5, slot: 3, req: ['electricity', 'electronics'], money: 3500, cost: { circuit: 40, glass: 30 }, ms: 280000,
-        desc: 'Вычисления на службе фабрики', effects: ['Открывает Дата-центр']
-    },
-    {
-        id: 'internet', name: 'Интернет', icon: '🌐', tier: 5, slot: 4, req: ['computers', 'radio'], money: 3700, cost: { circuit: 50 }, ms: 300000,
-        desc: 'Глобальная сеть торговли', effects: ['+30% цены на рынке']
-    },
-    {
-        id: 'robotics', name: 'Робототехника', icon: '🦾', tier: 5, slot: 5, req: ['automation', 'computers'], money: 3800, cost: { circuit: 45, ingot: 40 }, ms: 310000,
-        desc: 'Умные машины', effects: ['+5 к лимиту роботов']
-    },
-    {
-        id: 'ai', name: 'Искусственный интеллект', icon: '🧠', tier: 5, slot: 6, req: ['computers', 'mass_production'], money: 4000, cost: { circuit: 60 }, ms: 330000,
-        desc: 'Машины учатся сами', effects: ['Роботы на 50% эффективнее']
-    },
+    { id: 'computers', name: 'Компьютеры', icon: '💻', tier: 5, slot: 0, req: ['electricity', 'electronics'], money: 3500, cost: { circuit: 34, glass: 26 }, ms: 280000, desc: 'Вычисления на службе фабрики.', effects: ['Открывает 💾 Электронику и 💻 Дата-центр'] },
+    { id: 'internet', name: 'Интернет', icon: '🌐', tier: 5, slot: 1, req: ['computers', 'radio'], money: 3700, cost: { chip: 8, circuit: 20 }, ms: 295000, desc: 'Глобальная сеть торговли.', effects: ['+30% выручка', 'Спред → 1.05'] },
+    { id: 'robotics', name: 'Робототехника', icon: '🦾', tier: 5, slot: 2, req: ['automation', 'computers'], money: 3800, cost: { chip: 10, steel: 16 }, ms: 305000, desc: 'Умные машины.', effects: ['+3 к лимиту роботов', '+40% скорость роботов'] },
+    { id: 'ai', name: 'Искусственный интеллект', icon: '🧠', tier: 5, slot: 3, req: ['computers', 'mass_production'], money: 4000, cost: { chip: 16, plastic: 12 }, ms: 325000, desc: 'Машины учатся сами.', effects: ['Открывает 🧠 Ядро ИИ', '+50% исследований'] },
+    { id: 'nanotech', name: 'Нанотехнологии', icon: '🔮', tier: 5, slot: 4, req: ['ai', 'chemistry'], money: 4600, cost: { chip: 20, plastic: 18 }, ms: 350000, desc: 'Материя по запросу.', effects: ['Открывает 🔮 Нанотехнологии', '+25% цехов'] },
+    { id: 'solar', name: 'Солнечная энергия', icon: '☀️', tier: 5, slot: 5, req: ['electricity'], money: 3200, cost: { glass: 34, steel: 10 }, ms: 260000, desc: 'Чистая энергия светила.', effects: ['Открывает ☀️ Солнечные панели'] },
 
-    // ===== КОСМИЧЕСКАЯ ЭПОХА (3 новых) =====
-    {
-        id: 'rocketry', name: 'Ракетостроение', icon: '🚀', tier: 6, slot: 3, req: ['flight', 'ai'], money: 5000, cost: { ingot: 100, circuit: 50 }, ms: 400000,
-        desc: 'Путь к звёздам', effects: ['Открывает Космодром']
-    },
-    {
-        id: 'satellites', name: 'Спутники', icon: '🛰️', tier: 6, slot: 4, req: ['rocketry', 'internet'], money: 5500, cost: { circuit: 80, glass: 50 }, ms: 450000,
-        desc: 'Обзор всей планеты', effects: ['Видны все острова']
-    },
-    {
-        id: 'space_station', name: 'Космическая станция', icon: '🌌', tier: 6, slot: 5, req: ['satellites', 'megaproject'], money: 8000, cost: { circuit: 120, ingot: 150, tools: 80 }, ms: 600000,
-        desc: 'Финальное достижение цивилизации', effects: ['🏆 ПОБЕДА · +100% ко всему']
-    },
+    { id: 'rocketry', name: 'Ракетостроение', icon: '🚀', tier: 6, slot: 0, req: ['flight', 'ai'], money: 5000, cost: { steel: 34, chip: 18 }, ms: 400000, desc: 'Путь к звёздам.', effects: ['Открывает 🚀 Космодром'] },
+    { id: 'nuclear', name: 'Ядерная энергия', icon: '☢️', tier: 6, slot: 1, req: ['electricity', 'nanotech'], money: 5400, cost: { steel: 26, nanite: 4 }, ms: 420000, desc: 'Энергия атома.', effects: ['Открывает ☢️ АЭС и 🛡️ Щит', '×2 реген энергии'] },
+    { id: 'satellites', name: 'Спутники', icon: '🛰️', tier: 6, slot: 2, req: ['rocketry', 'internet'], money: 5500, cost: { chip: 24, glass: 34 }, ms: 440000, desc: 'Обзор всей планеты.', effects: ['+25% выручка', '−25% расширение'] },
+    { id: 'fusion', name: 'Термояд', icon: '🌟', tier: 6, slot: 3, req: ['nuclear', 'satellites'], money: 7000, cost: { nanite: 10, steel: 40 }, ms: 520000, desc: 'Звезда в коробке.', effects: ['Открывает 🌟 Термояд', '×2.5 реген энергии'] },
+    { id: 'space_station', name: 'Космическая станция', icon: '🌌', tier: 6, slot: 4, req: ['satellites', 'fusion'], money: 9000, cost: { nanite: 16, chip: 30, car: 2 }, ms: 600000, desc: 'Дом среди звёзд.', effects: ['+50% производство', '+50% выручка'] },
+    { id: 'megaproject', name: 'Мегапроект', icon: '🏆', tier: 6, slot: 5, req: ['space_station', 'robotics', 'nanotech'], money: 12000, cost: { nanite: 24, plane: 2, car: 4 }, ms: 720000, desc: 'Венец инженерной мысли.', effects: ['🏆 Финальная технология', '×2 производство', '×2 выручка'] },
 ];
 
 export const TECH_BY_ID: Record<TechId, Tech> = TECHS.reduce((acc, t) => {
@@ -218,10 +71,48 @@ export const TIER_META = [
 ];
 
 const BUILDING_TECH: Partial<Record<BuildingType, TechId>> = {
+    furnace: 'fire',
+    bakery: 'agriculture',
+    farm: 'agriculture',
+    well: 'hydraulics',
     sawmill: 'logging',
     store9: 'masonry',
+    silo: 'masonry',
     glassworks: 'glassmaking',
+    windmill: 'mechanics',
+    water_wheel: 'hydraulics',
+    library: 'writing',
+    quarry: 'geology',
+    mine: 'geology',
+    smelter: 'iron_work',
     lab: 'electronics',
+    mega_warehouse: 'construction',
+    market_stall: 'currency',
+    university: 'mathematics',
+    steam_engine: 'steam',
+    oil_rig: 'chemistry',
+    chemical_plant: 'chemistry',
+    megafurnace: 'factory',
+    bank: 'banking',
+    steel_mill: 'industry',
+    generator: 'electricity',
+    car_factory: 'combustion',
+    tank_farm: 'mass_production',
+    observatory: 'radio',
+    plane_factory: 'flight',
+    wall: 'fortification',
+    tower: 'fortification',
+    barracks: 'fortification',
+    bunker: 'fortification',
+    electronics_factory: 'computers',
+    data_center: 'computers',
+    ai_core: 'ai',
+    nanotech_lab: 'nanotech',
+    solar_panel: 'solar',
+    spaceport: 'rocketry',
+    nuclear_plant: 'nuclear',
+    shield_generator: 'nuclear',
+    fusion_reactor: 'fusion',
 };
 
 export function buildingTech(type: BuildingType): TechId | null {
@@ -231,6 +122,7 @@ export function buildingTech(type: BuildingType): TechId | null {
 export interface TechEffects {
     prodSpeed: number;
     beltSpeed: number;
+    robotSpeed: number;
     energyRegenMul: number;
     maxEnergyBonus: number;
     sellMul: number;
@@ -239,22 +131,81 @@ export interface TechEffects {
     carryBonus: number;
     hpDelta: number;
     dropBonus: number;
+    researchSpeed: number;
+    buildDiscount: number;
+    expandDiscount: number;
+    slotBonus: number;
+    income: number;
 }
 
+type Eff = Partial<TechEffects>;
+
+const EFFECTS: Partial<Record<TechId, Eff>> = {
+    fire: { prodSpeed: 1.05 },
+    pottery: { slotBonus: 10 },
+    hydraulics: { maxEnergyBonus: 5 },
+    bronze_work: { hpDelta: -1 },
+    mechanics: { prodSpeed: 1.2 },
+    wheel: { robotSpeed: 1.2, carryBonus: 1 },
+    logistics1: { robotMaxBonus: 2, beltSpeed: 1.25 },
+    writing: { researchSpeed: 1.15 },
+    sailing: { expandDiscount: 0.15 },
+    iron_work: { prodSpeed: 1.15 },
+    geology: { dropBonus: 1 },
+    construction: { buildDiscount: 0.2 },
+    currency: { sellMul: 1.15 },
+    trade1: { sellMul: 1.12, spread: 1.08 },
+    mathematics: { researchSpeed: 1.2 },
+    steam: { beltSpeed: 1.2 },
+    factory: { prodSpeed: 1.3 },
+    banking: { income: 2 },
+    railway: { robotSpeed: 1.3, carryBonus: 2 },
+    industry: { prodSpeed: 1.25, maxEnergyBonus: 10 },
+    automation: { beltSpeed: 1.3, robotMaxBonus: 2, carryBonus: 2 },
+    electricity: { energyRegenMul: 1.5 },
+    combustion: { robotSpeed: 1.25 },
+    mass_production: { slotBonus: 40, prodSpeed: 1.2 },
+    radio: { researchSpeed: 1.2 },
+    flight: { expandDiscount: 0.2 },
+    fortification: { dropBonus: 1 },
+    internet: { sellMul: 1.3, spread: 1.05 },
+    robotics: { robotMaxBonus: 3, robotSpeed: 1.4 },
+    ai: { researchSpeed: 1.5 },
+    nanotech: { prodSpeed: 1.25 },
+    nuclear: { energyRegenMul: 2 },
+    satellites: { sellMul: 1.25, expandDiscount: 0.25 },
+    fusion: { energyRegenMul: 2.5 },
+    space_station: { prodSpeed: 1.5, sellMul: 1.5 },
+    megaproject: { prodSpeed: 2, sellMul: 2 },
+};
+
 export function techEffects(done: TechId[]): TechEffects {
-    const has = (id: TechId) => done.includes(id);
-    return {
-        prodSpeed: (has('mechanics') ? 1.2 : 1) * (has('industry') ? 1.25 : 1),
-        beltSpeed: (has('logistics1') ? 1.25 : 1) * (has('automation') ? 1.3 : 1),
-        energyRegenMul: has('hydraulics') ? 0.75 : 1,
-        maxEnergyBonus: (has('hydraulics') ? 5 : 0) + (has('industry') ? 10 : 0),
-        sellMul: (has('trade1') ? 1.12 : 1) * (has('megaproject') ? 1.5 : 1),
-        spread: has('trade1') ? 1.08 : MARKET_SPREAD,
-        robotMaxBonus: (has('logistics1') ? 2 : 0) + (has('automation') ? 2 : 0),
-        carryBonus: has('automation') ? 2 : 0,
-        hpDelta: has('geology') ? -1 : 0,
-        dropBonus: has('geology') ? 1 : 0,
+    const out: TechEffects = {
+        prodSpeed: 1, beltSpeed: 1, robotSpeed: 1, energyRegenMul: 1, maxEnergyBonus: 0,
+        sellMul: 1, spread: MARKET_SPREAD, robotMaxBonus: 0, carryBonus: 0, hpDelta: 0,
+        dropBonus: 0, researchSpeed: 1, buildDiscount: 0, expandDiscount: 0, slotBonus: 0, income: 0,
     };
+    for (const id of done) {
+        const e = EFFECTS[id];
+        if (!e) continue;
+        if (e.prodSpeed) out.prodSpeed *= e.prodSpeed;
+        if (e.beltSpeed) out.beltSpeed *= e.beltSpeed;
+        if (e.robotSpeed) out.robotSpeed *= e.robotSpeed;
+        if (e.energyRegenMul) out.energyRegenMul *= e.energyRegenMul;
+        if (e.sellMul) out.sellMul *= e.sellMul;
+        if (e.researchSpeed) out.researchSpeed *= e.researchSpeed;
+        if (e.spread !== undefined) out.spread = Math.min(out.spread, e.spread);
+        out.maxEnergyBonus += e.maxEnergyBonus ?? 0;
+        out.robotMaxBonus += e.robotMaxBonus ?? 0;
+        out.carryBonus += e.carryBonus ?? 0;
+        out.hpDelta += e.hpDelta ?? 0;
+        out.dropBonus += e.dropBonus ?? 0;
+        out.slotBonus += e.slotBonus ?? 0;
+        out.income += e.income ?? 0;
+        out.buildDiscount = Math.min(0.6, out.buildDiscount + (e.buildDiscount ?? 0));
+        out.expandDiscount = Math.min(0.6, out.expandDiscount + (e.expandDiscount ?? 0));
+    }
+    return out;
 }
 
 export function beltTickMs(done: TechId[]): number {
@@ -263,7 +214,8 @@ export function beltTickMs(done: TechId[]): number {
 
 export function techReady(id: TechId, done: TechId[]): boolean {
     const t = TECH_BY_ID[id];
-    return t.req.every((r) => done.includes(r));
+    if (!t) return false;
+    return t.req.every((r) => done.includes(r) || !TECH_BY_ID[r]);
 }
 
 export function techCostItems(t: Tech): ItemType[] {

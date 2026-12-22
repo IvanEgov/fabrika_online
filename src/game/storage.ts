@@ -21,22 +21,27 @@ export function slotsOf(b: Building): StoreSlot[] {
     return b.slots ?? emptySlots(b.type);
 }
 
-export function slotRoom(s: StoreSlot, item: ItemType): number {
+export function slotRoom(s: StoreSlot, item: ItemType, cap: number = SLOT_CAP): number {
     if (s.filter && s.filter !== item) return 0;
     if (s.n > 0 && s.item && s.item !== item) return 0;
-    return SLOT_CAP - s.n;
+    return Math.max(0, cap - s.n);
 }
 
-export function storeAccepts(slots: StoreSlot[], item: ItemType): boolean {
-    return slots.some((s) => slotRoom(s, item) > 0);
+export function storeAccepts(slots: StoreSlot[], item: ItemType, cap: number = SLOT_CAP): boolean {
+    return slots.some((s) => slotRoom(s, item, cap) > 0);
 }
 
-export function storeAdd(slots: StoreSlot[], item: ItemType, n: number): { slots: StoreSlot[]; accepted: number } {
+export function storeAdd(
+    slots: StoreSlot[],
+    item: ItemType,
+    n: number,
+    cap: number = SLOT_CAP,
+): { slots: StoreSlot[]; accepted: number } {
     const out = slots.map((s) => ({ ...s }));
     let left = n;
     for (const s of out) {
         if (left <= 0) break;
-        const room = slotRoom(s, item);
+        const room = slotRoom(s, item, cap);
         if (room <= 0) continue;
         const take = Math.min(room, left);
         s.item = item;
@@ -46,7 +51,11 @@ export function storeAdd(slots: StoreSlot[], item: ItemType, n: number): { slots
     return { slots: out, accepted: n - left };
 }
 
-export function storeTake(slots: StoreSlot[], n: number, prefer?: ItemType | null): { slots: StoreSlot[]; item: ItemType; n: number } | null {
+export function storeTake(
+    slots: StoreSlot[],
+    n: number,
+    prefer?: ItemType | null,
+): { slots: StoreSlot[]; item: ItemType; n: number } | null {
     const out = slots.map((s) => ({ ...s }));
     const order = prefer
         ? out.filter((s) => s.n > 0 && s.item === prefer)
@@ -80,6 +89,6 @@ export function storedSum(b: Building): number {
     return slotsOf(b).reduce((a, s) => a + s.n, 0);
 }
 
-export function storedCap(b: Building): number {
-    return slotCount(b.type) * SLOT_CAP;
+export function storedCap(b: Building, cap: number = SLOT_CAP): number {
+    return slotCount(b.type) * cap;
 }

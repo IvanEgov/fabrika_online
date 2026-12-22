@@ -33,14 +33,13 @@ export function nextRadius(radius: number): number {
 
 export function islandArea(radius: number): number {
     const half = Math.ceil(radius * Math.sqrt(3) / 2);
-    const hw = radius * Math.sqrt(3) / 2;
+    const hw = (radius * Math.sqrt(3)) / 2;
     let n = 0;
     for (let x = -half; x <= half; x++) {
         for (let y = -radius; y <= radius; y++) {
             const ax = Math.abs(x);
             const ay = Math.abs(y);
-            const inside = ay <= radius / 2 ? ax <= hw : ax <= (radius - ay) * Math.sqrt(3);
-            if (inside) n++;
+            if (ay <= radius / 2 ? ax <= hw : ax <= (radius - ay) * Math.sqrt(3)) n++;
         }
     }
     return n;
@@ -51,11 +50,11 @@ export function playerDamage(s: Skills): number {
 }
 
 export function playerSpeedMul(s: Skills): number {
-    return 1 + (s.speed ?? 0) * 0.08;
+    return 1 + (s.speed ?? 0) * 0.08 + (s.teleport ?? 0) * 0.05;
 }
 
 export function robotSpeedMul(s: Skills): number {
-    return 1 + (s.robot_speed ?? 0) * 0.05;
+    return 1 + (s.robot_speed ?? 0) * 0.05 + (s.pathfinding ?? 0) * 0.03 + (s.logistics_master ?? 0) * 0.06;
 }
 
 export function haulerCarry(s: Skills, techs: TechId[] = []): number {
@@ -66,17 +65,16 @@ export function tradeBonus(s: Skills): number {
     return (s.trade ?? 0) * 0.04;
 }
 
-// Универсальные функции для любого навыка
 export function skillValue(key: SkillKey, s: Skills): string {
     const def = SKILL_BY_KEY[key];
     if (!def) return '';
     const lvl = s[key] ?? 0;
     const eff = def.effects(lvl);
     const first = Object.entries(eff)[0];
-    if (!first) return lvl.toString();
+    if (!first) return String(lvl);
     const [name, val] = first;
     if (typeof val === 'number') {
-        return name + ': ' + (val >= 1 && val <= 3 ? '×' + val.toFixed(2) : val.toString());
+        return name + ': ' + (val >= 1 && val <= 3 ? '×' + val.toFixed(2) : String(Math.round(val * 100) / 100));
     }
     return String(val);
 }

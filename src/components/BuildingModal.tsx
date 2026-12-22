@@ -1,8 +1,12 @@
 ﻿import { useEffect } from 'react';
 import { useGameStore } from '../state/store';
-import { BUILDINGS, RECIPES, ITEMS, BOOSTS, BOOST_TYPES, BUFFER_CAP, BOOST_SLOTS, SLOT_CAP, ALL_ITEMS } from '../game/config';
+import {
+    BUILDINGS, RECIPES, ITEMS, BOOSTS, BOOST_TYPES, BUFFER_CAP, BOOST_SLOTS, ALL_ITEMS,
+    GENERATORS, SCIENCE, AURA, TOWERS,
+} from '../game/config';
 import { recipeText, speedOf, energyCost, yieldBonus } from '../game/economy';
-import { isStorage, slotsOf, storedSum, storedCap, storageEnergy } from '../game/storage';
+import { isStorage, slotsOf, storedSum, storedCap } from '../game/storage';
+import { computeBonuses, buildingRole, roleSummary, familySpeed } from '../game/bonuses';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BoostType, ItemType } from '../game/types';
 
@@ -14,11 +18,31 @@ function Cells({ title, buf, tone }: { title: string; buf: Partial<Record<ItemTy
             <div className={'cell-title ' + tone}>{title}</div>
             <div className="cell-grid">
                 {slots.map((it, i) => (
-                    <div key={i} className={'cell' + (it ? ' filled' : '')} title={it ? ITEMS[it].name + ' · ' + (buf[it] ?? 0) + '/' + BUFFER_CAP : 'пусто'}>
-                        {it ? <><span className="cell-icon">{ITEMS[it].icon}</span><span className="cell-n">{buf[it]}</span></> : <span className="cell-empty">·</span>}
+                    <div
+                        key={i}
+                        className={'cell' + (it ? ' filled' : '')}
+                        title={it ? ITEMS[it].name + ' · ' + (buf[it] ?? 0) + '/' + BUFFER_CAP : 'пусто'}
+                    >
+                        {it ? (
+                            <>
+                                <span className="cell-icon">{ITEMS[it].icon}</span>
+                                <span className="cell-n">{buf[it]}</span>
+                            </>
+                        ) : (
+                            <span className="cell-empty">·</span>
+                        )}
                     </div>
                 ))}
             </div>
+        </div>
+    );
+}
+
+function StatRow({ label, value, tone }: { label: string; value: string; tone?: string }) {
+    return (
+        <div className="tech-cost-row">
+            <span>{label}</span>
+            <b style={tone ? { color: tone } : undefined}>{value}</b>
         </div>
     );
 }
@@ -29,6 +53,9 @@ export function BuildingModal() {
     const buildings = useGameStore((s) => s.buildings);
     const inventory = useGameStore((s) => s.inventory);
     const energy = useGameStore((s) => s.energy);
+    const techs = useGameStore((s) => s.techs);
+    const skills = useGameStore((s) => s.skills);
+    const nodes = useGameStore((s) => s.nodes);
     const feed = useGameStore((s) => s.feedBuilding);
     const collect = useGameStore((s) => s.collectOutput);
     const setBoost = useGameStore((s) => s.setBoost);
@@ -46,98 +73,173 @@ export function BuildingModal() {
     const b = buildings.find((x) => x.id === id);
     if (!id || !b) return null;
 
+    const now = Date.now();
+    const bon = computeBonuses(buildings, techs, skills, now);
     const cfg = BUILDINGS[b.type];
     const r = RECIPES[b.type];
     const storage = isStorage(b.type);
+    const gen = GENERATORS[b.type];
+    const sci = SCIENCE[b.type];
+    const aura = AURA[b.type];
+    const tower = TOWERS[b.type];
     const slots = slotsOf(b);
     const running = b.cycleStartedAt !== null;
-    const progress = running && r ? Math.min(1, (Date.now() - (b.cycleStartedAt ?? 0)) / (r.ms / speedOf(b))) : 0;
+    const effMs = r ? r.ms / (speedOf(b) * bon.prod * familySpeed(b.type, skills)) : 0;
+    const progress = running && r ? Math.min(1, (now - (b.cycleStartedAt ?? 0)) / effMs) : 0;
+    const outTotal = (Object.keys(b.output) as ItemType[]).reduce((a, k) => a + (b.output[k] ?? 0), 0);
+    const inTotal = (Object.keys(b.input) as ItemType[]).reduce((a, k) => a + (b.input[k] ?? 0), 0);
+    const ecost = r ? energyCost(b, r, bon.energyCostMul) : 0;
+    const nodesInRange = tower
+        ? nodes.filter((n) => {
+            const cx = b.x + (cfg.w - 1) / 2;
+            const cy = b.y + (cfg.h - 1) / 2;
+            return Math.max(Math.abs(n.x - cx), Math.abs(n.y - cy)) <= tower.range;
+        }).length
+        : 0;
 
     return (
         <div className="modal-scrim" onClick={() => setInside(null)}>
             <div className="inside-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="inside-head">
                     <div>
-                        <div className="inside-title">{cfg.icon} {cfg.name} · внутри</div>
+                        <div className="inside-title">{cfg.icon} {cfg.name}</div>
                         <div className="inside-sub">
-                            {storage
-                                ? slots.length + ' ячеек · по ' + SLOT_CAP + ' шт · ⚡+' + storageEnergy(b.type) + ' энергии · всего ' + storedSum(b) + '/' + storedCap(b)
-                                : r ? recipeText(r) : cfg.name}
+                            <b style={{ color: '#9ff5ec' }}>{buildingRole(b.type)}</b>
+                            {' · '}{roleSummary(b.type, bon.slotCap) || (r ? recipeText(r) : cfg.w + '×' + cfg.h)}
                         </div>
                     </div>
                     <button className="ctl" onClick={() => setInside(null)}>✕</button>
                 </div>
 
-                {storage && (
+                {gen && (
                     <>
-                        <div className="bar"><div className="bar-fill store" style={{ width: (storedSum(b) / Math.max(1, storedCap(b))) * 100 + '%' }} /></div>
-                        <div className="slot-grid" style={{ gridTemplateColumns: 'repeat(' + Math.min(3, slots.length) + ', 1fr)' }}>
-                            {slots.map((sl, i) => {
-                                const pct = (sl.n / SLOT_CAP) * 100;
-                                return (
-                                    <div key={i} className={'slot-card' + (sl.n > 0 ? ' filled' : '')}>
-                                        <div className="slot-head">
-                                            <span className="slot-idx">#{i + 1}</span>
-                                            <span className="slot-count">{sl.n}/{SLOT_CAP}</span>
-                                        </div>
-                                        <div className="slot-body">
-                                            <span className="slot-icon">{sl.item ? ITEMS[sl.item].icon : '▫'}</span>
-                                            <span className="slot-name">{sl.item ? ITEMS[sl.item].name : 'пусто'}</span>
-                                        </div>
-                                        <div className="bar tiny"><div className="bar-fill store" style={{ width: pct + '%' }} /></div>
-                                        <select
-                                            className="slot-select"
-                                            value={sl.filter ?? ''}
-                                            title="Какой ресурс хранить в этой ячейке"
-                                            onChange={(e) => {
-                                                unlockAudio();
-                                                const v = e.target.value;
-                                                if (setSlotFilter(b.id, i, v === '' ? null : (v as ItemType))) sfx.rotate(); else sfx.error();
-                                            }}
-                                        >
-                                            <option value="">Любой ресурс</option>
-                                            {ALL_ITEMS.map((it) => <option key={it} value={it}>{ITEMS[it].icon} {ITEMS[it].name}</option>)}
-                                        </select>
-                                        <div className="slot-actions">
-                                            <button className="trade-btn" disabled={sl.n <= 0} title="Забрать в рюкзак/на рынок"
-                                                onClick={() => { unlockAudio(); if (slotToStock(b.id, i) > 0) sfx.coin(); else sfx.error(); }}>⬇ Забрать</button>
-                                            <button className="trade-btn" title="Наполнить из рюкзака"
-                                                onClick={() => { unlockAudio(); if (stockToSlot(b.id, i) > 0) sfx.deposit(); else sfx.error(); }}>⬆ Внести</button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                        <div className="tech-block-title">Энергосистема острова</div>
+                        <div className="tech-costs">
+                            <StatRow label="Это здание даёт ёмкость" value={'⚡ +' + gen.cap} tone="#ffd700" />
+                            <StatRow label="Ускоряет регенерацию" value={'+' + Math.round(gen.rate * 100) + '%'} tone="#7ef0b2" />
+                            <StatRow label="Всего энергии сейчас" value={energy + ' / ' + bon.energyCap} />
+                            <StatRow label="Общий реген" value={'×' + bon.regen.toFixed(2)} tone="#63b3ed" />
                         </div>
-                        <div className="inside-foot">Лента 🔗 кладёт сюда груз · носильщики 📦 разносят отсюда по цехам · снос возвращает всё на рынок</div>
+                        <div className="bar small"><div className="bar-fill energy" style={{ width: (bon.energyCap > 0 ? energy / bon.energyCap : 0) * 100 + '%' }} /></div>
+                        <div className="inside-foot">Генераторы работают пассивно — сырьё не нужно. Чем их больше, тем быстрее фабрика дышит.</div>
                     </>
                 )}
 
-                {!storage && (
+                {sci && (
                     <>
-                        {r && (
-                            <div className="inside-status">
-                                <span>{running ? '⚙️ Производство идёт' : '⏸ Ожидание сырья'}</span>
-                                <span className="inside-mods">
-                                    {speedOf(b) > 1 ? '⚡×1.5 ' : ''}{yieldBonus(b) > 0 ? '💎+' + yieldBonus(b) + ' ' : ''}
-                                    🔋 {energyCost(b, r)} эн. {energy < energyCost(b, r) ? '(мало!)' : ''}
-                                </span>
-                            </div>
-                        )}
-                        {r && <div className="bar"><div className="bar-fill energy" style={{ width: progress * 100 + '%' }} /></div>}
+                        <div className="tech-block-title">Научный вклад</div>
+                        <div className="tech-costs">
+                            <StatRow label="Это здание ускоряет науку" value={'+' + Math.round(sci * 100) + '%'} tone="#b794f4" />
+                            <StatRow label="Общая скорость исследований" value={'×' + bon.research.toFixed(2)} tone="#7ef0b2" />
+                        </div>
+                        <div className="inside-foot">Открой 🔬 дерево исследований (клавиша C) — время изучения уже пересчитано.</div>
+                    </>
+                )}
+
+                {aura && (
+                    <>
+                        <div className="tech-block-title">Аура острова · действует глобально</div>
+                        <div className="tech-costs">
+                            {aura.prod ? <StatRow label="Скорость цехов" value={'+' + Math.round(aura.prod * 100) + '%'} tone="#f6ad55" /> : null}
+                            {aura.belt ? <StatRow label="Скорость лент" value={'+' + Math.round(aura.belt * 100) + '%'} tone="#4fd1c5" /> : null}
+                            {aura.robot ? <StatRow label="Скорость роботов" value={'+' + Math.round(aura.robot * 100) + '%'} tone="#63b3ed" /> : null}
+                            {aura.sell ? <StatRow label="Выручка на рынке" value={'+' + Math.round(aura.sell * 100) + '%'} tone="#ffd700" /> : null}
+                            {aura.regen ? <StatRow label="Регенерация энергии" value={'+' + Math.round(aura.regen * 100) + '%'} tone="#7ef0b2" /> : null}
+                            {aura.robotMax ? <StatRow label="Лимит роботов" value={'+' + aura.robotMax} tone="#63b3ed" /> : null}
+                            {aura.income ? <StatRow label="Пассивный доход" value={'+' + aura.income + ' 💰/мин'} tone="#ffd700" /> : null}
+                        </div>
+                        <div className="inside-foot">Каждое такое здание усиливает весь остров. Эффекты складываются.</div>
+                    </>
+                )}
+
+                {tower && (
+                    <>
+                        <div className="tech-block-title">Автодобыча</div>
+                        <div className="tech-costs">
+                            <StatRow label="Радиус обстрела" value={tower.range + ' клеток'} tone="#9fd8ff" />
+                            <StatRow label="Интервал выстрела" value={(tower.ms / Math.max(0.2, bon.towerSpeed) / 1000).toFixed(2) + ' с'} tone="#7ef0b2" />
+                            <StatRow label="Урон за выстрел" value={String(tower.dmg)} tone="#ff8a8a" />
+                            <StatRow label="Узлов в радиусе сейчас" value={String(nodesInRange)} tone={nodesInRange > 0 ? '#7ef0b2' : '#5a6b82'} />
+                        </div>
+                        <div className="inside-foot">Башня сама бьёт ближайшие узлы и рассыпает ресурс — носильщики подберут.</div>
+                    </>
+                )}
+
+                {b.type === 'wall' && (
+                    <div className="inside-foot">Стена — дешёвая преграда. Персонаж и роботы обходят её, строй лабиринты и ограждай склады.</div>
+                )}
+
+                {storage && (
+                    <>
+                        <div className="inside-status">
+                            <span>📦 Заполнение {storedSum(b)} / {storedCap(b, bon.slotCap)}</span>
+                            <span className="inside-mods">ячейка × {bon.slotCap} · ⚡+{cfg.w * cfg.h >= 9 ? 12 : 5}</span>
+                        </div>
+                        <div className="bar"><div className="bar-fill store" style={{ width: (storedSum(b) / Math.max(1, storedCap(b, bon.slotCap))) * 100 + '%' }} /></div>
+                        <div className="slot-grid" style={{ gridTemplateColumns: 'repeat(' + Math.min(3, Math.max(1, slots.length)) + ', 1fr)' }}>
+                            {slots.map((sl, i) => (
+                                <div key={i} className={'slot-card' + (sl.n > 0 ? ' filled' : '')}>
+                                    <div className="slot-head">
+                                        <span className="slot-idx">#{i + 1}</span>
+                                        <span className="slot-count">{sl.n}/{bon.slotCap}</span>
+                                    </div>
+                                    <div className="slot-body">
+                                        <span className="slot-icon">{sl.item ? ITEMS[sl.item].icon : '▫'}</span>
+                                        <span className="slot-name">{sl.item ? ITEMS[sl.item].name : 'пусто'}</span>
+                                    </div>
+                                    <div className="bar tiny"><div className="bar-fill store" style={{ width: (sl.n / bon.slotCap) * 100 + '%' }} /></div>
+                                    <select
+                                        className="slot-select"
+                                        value={sl.filter ?? ''}
+                                        title="Какой ресурс хранить в этой ячейке"
+                                        onChange={(e) => {
+                                            unlockAudio();
+                                            const v = e.target.value;
+                                            if (setSlotFilter(b.id, i, v === '' ? null : (v as ItemType))) sfx.rotate(); else sfx.error();
+                                        }}
+                                    >
+                                        <option value="">Любой ресурс</option>
+                                        {ALL_ITEMS.map((it) => <option key={it} value={it}>{ITEMS[it].icon} {ITEMS[it].name}</option>)}
+                                    </select>
+                                    <div className="slot-actions">
+                                        <button className="trade-btn" disabled={sl.n <= 0}
+                                            onClick={() => { unlockAudio(); if (slotToStock(b.id, i) > 0) sfx.coin(); else sfx.error(); }}>⬇ Забрать</button>
+                                        <button className="trade-btn"
+                                            onClick={() => { unlockAudio(); if (stockToSlot(b.id, i) > 0) sfx.deposit(); else sfx.error(); }}>⬆ Внести</button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="inside-foot">Лента, направленная В склад, кладёт груз · лента ОТ склада забирает его · носильщики разносят сырьё по цехам</div>
+                    </>
+                )}
+
+                {r && (
+                    <>
+                        <div className="inside-status">
+                            <span>{running ? '⚙️ Производство идёт' : outTotal > 0 ? '📤 Продукция ждёт вывоза' : '⏸ Ожидание сырья'}</span>
+                            <span className="inside-mods">
+                                {speedOf(b) > 1 ? '⚡×1.5 ' : ''}{yieldBonus(b) > 0 ? '💎+' + yieldBonus(b) + ' ' : ''}
+                                цикл {(effMs / 1000).toFixed(1)}с · 🔋{ecost}
+                                {ecost > 0 && energy < ecost ? ' (мало!)' : ''}
+                            </span>
+                        </div>
+                        <div className="bar"><div className="bar-fill energy" style={{ width: progress * 100 + '%' }} /></div>
 
                         <div className="inside-cols">
-                            <Cells title="Приёмные ячейки" buf={b.input} tone="in" />
-                            <Cells title="Выходные ячейки" buf={b.output} tone="out" />
+                            <Cells title={Object.keys(r.in).length === 0 ? 'Добыча из земли' : 'Приёмные ячейки · ' + inTotal} buf={b.input} tone="in" />
+                            <Cells title={'Выходные ячейки · ' + outTotal} buf={b.output} tone="out" />
                         </div>
 
                         <div className="inside-actions">
-                            {r && (
+                            {Object.keys(r.in).length > 0 && (
                                 <button className="trade-btn wide" onClick={() => { unlockAudio(); if (feed(b.id) > 0) sfx.deposit(); else sfx.error(); }}>
                                     ⬆ Внести сырьё из рюкзака
                                 </button>
                             )}
-                            <button className="trade-btn wide" onClick={() => { unlockAudio(); if (collect(b.id) > 0) sfx.coin(); else sfx.error(); }}>
-                                ⬇ Забрать продукцию
+                            <button className="trade-btn wide" disabled={outTotal <= 0}
+                                onClick={() => { unlockAudio(); if (collect(b.id) > 0) sfx.coin(); else sfx.error(); }}>
+                                ⬇ Забрать продукцию ({outTotal})
                             </button>
                         </div>
 
@@ -158,10 +260,10 @@ export function BuildingModal() {
                                                 <div className="boost-cur dim">Пустая ячейка</div>
                                                 <div className="boost-pick">
                                                     {BOOST_TYPES.map((t) => (
-                                                        <button key={t} className="trade-btn" disabled={inventory[t] <= 0}
-                                                            title={BOOSTS[t].desc + ' · в рюкзаке: ' + inventory[t]}
+                                                        <button key={t} className="trade-btn" disabled={(inventory[t] ?? 0) <= 0}
+                                                            title={BOOSTS[t].desc + ' · в рюкзаке: ' + (inventory[t] ?? 0)}
                                                             onClick={() => { unlockAudio(); if (setBoost(b.id, i, t)) sfx.deposit(); else sfx.error(); }}>
-                                                            {ITEMS[t].icon} {inventory[t]}
+                                                            {ITEMS[t].icon} {inventory[t] ?? 0}
                                                         </button>
                                                     ))}
                                                 </div>
@@ -171,7 +273,11 @@ export function BuildingModal() {
                                 );
                             })}
                         </div>
-                        <div className="inside-foot">Лента, направленная В здание, кладёт сырьё · лента ОТ здания забирает продукцию · Esc — выйти</div>
+                        <div className="inside-foot">
+                            {Object.keys(r.in).length === 0
+                                ? 'Добывающее здание: работает без сырья, только энергия. Ставь ленту спиной к зданию — она заберёт продукцию.'
+                                : 'Лента, направленная В здание, кладёт сырьё · лента ОТ здания забирает продукцию · Esc — выйти'}
+                        </div>
                     </>
                 )}
             </div>
