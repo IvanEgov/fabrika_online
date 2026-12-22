@@ -33,44 +33,57 @@ export function MarketPanel() {
 
     useEffect(() => {
         if (!open) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOpen(false);
+                sfx.open();
+            }
+        };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [open, setOpen]);
 
+    // ВАЖНО: если open === false, ничего не рендерим
     if (!open) return null;
 
     const eff = techEffects(techs);
     const maxE = maxEnergy(buildings, Date.now(), eff.maxEnergyBonus);
     const bonus = Math.round((sellBonus(level, skills.trade, eff.sellMul) - 1) * 100);
+
     const pop = (text: string) => {
         const id = ++popId;
         setPops((p) => [...p, { id, text }]);
         setTimeout(() => setPops((p) => p.filter((x) => x.id !== id)), 950);
     };
+
     const doSell = (it: ItemType, n: number) => {
         unlockAudio();
         const rev = sell(it, n);
         if (rev > 0) { sfx.coin(); pop('+' + rev + ' 💰'); } else sfx.error();
     };
+
     const doBuy = (it: ItemType, n: number) => {
         unlockAudio();
         if (buy(it, n)) { sfx.buy(); pop('−' + buyUnitPrice(market[it], it, eff.spread) * n + ' 💰'); } else sfx.error();
     };
 
     return (
-        <div className="market-scrim" onClick={() => setOpen(false)}>
+        <div className="modal-scrim market-scrim" onClick={() => { setOpen(false); sfx.open(); }}>
             <div className="market-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="market-head">
                     <div>
                         <div className="market-title">📡 МИРОВОЙ РЫНОК</div>
-                        <div className="market-sub">Бонус уровня, навыка и технологий +{bonus}% · спред покупки ×{eff.spread.toFixed(2)}</div>
+                        <div className="market-sub">Бонус +{bonus}% · спред ×{eff.spread.toFixed(2)}</div>
                     </div>
                     <div className="market-money">
                         💰 {money.toLocaleString('ru-RU')}
                         {pops.map((p) => <span key={p.id} className="coin-pop">{p.text}</span>)}
                     </div>
-                    <button className="ctl" onClick={() => setOpen(false)}>✕</button>
+                    <button
+                        className="ctl"
+                        onClick={() => { setOpen(false); sfx.open(); }}
+                        style={{ fontSize: '16px', padding: '4px 10px' }}
+                    >✕</button>
                 </div>
 
                 <div className="market-energy">
@@ -87,7 +100,7 @@ export function MarketPanel() {
                         <div className="market-list">
                             {TRADE_ITEMS.map((it) => {
                                 const price = unitPrice(market[it], it);
-                                const stock = inventory[it];
+                                const stock = inventory[it] ?? 0;
                                 return (
                                     <div key={it} className="market-row">
                                         <span className="market-item">{ITEMS[it].icon} {ITEMS[it].name}</span>
@@ -123,7 +136,7 @@ export function MarketPanel() {
                         </div>
                     </div>
                 </div>
-                <div className="market-foot">Микросхемы 💠 и инструменты 🛠️ дороже всего — они нужны для технологий · Esc — закрыть</div>
+                <div className="market-foot">ESC или клик вне окна — закрыть</div>
             </div>
         </div>
     );

@@ -21,7 +21,7 @@ export const useAuthStore = create<AuthState>()(
             user: null,
             loading: true,
             modalOpen: false,
-            cloudSync: false,
+            cloudSync: true,
 
             setUser: (user) => set({ user, loading: false }),
             setModalOpen: (open) => set({ modalOpen: open }),

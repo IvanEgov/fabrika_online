@@ -1,3 +1,5 @@
+﻿
+
 import { AuthModal } from './components/AuthModal';
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
@@ -10,6 +12,7 @@ import { FlowModal } from './components/FlowModal';
 import { SkillsPanel } from './components/SkillsPanel';
 import { TechTree } from './components/TechTree';
 import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
+import { ShopModal } from './components/ShopModal';
 
 export default function App() {
     const ref = useRef<Phaser.Game | null>(null);
@@ -37,11 +40,10 @@ export default function App() {
             <FlowModal />
             <SkillsPanel />
             <TechTree />
+            <ShopModal />
             <WelcomeCard />
             <VictoryModal />
             <AuthModal />
-            <WelcomeCard />
-            <VictoryModal />
         </div>
     );
  

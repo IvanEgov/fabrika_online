@@ -1,13 +1,18 @@
 ﻿import type { Skills, SkillKey, TechId } from './types';
 import { MAP_RADIUS, MAX_RADIUS, EXPAND_STEP, EXPAND_BASE_COST, EXPAND_GROWTH, ROBOTS, SKILL_MAX } from './config';
 import { techEffects } from './techs';
+import { SKILLS, SKILL_BY_KEY } from './skillCategories';
 
 export function emptySkills(): Skills {
-    return { power: 0, speed: 0, logistics: 0, trade: 0 };
+    const s = {} as Skills;
+    for (const def of SKILLS) s[def.key] = 0;
+    return s;
 }
 
 export function totalSpent(s: Skills): number {
-    return s.power + s.speed + s.logistics + s.trade;
+    let total = 0;
+    for (const def of SKILLS) total += s[def.key] ?? 0;
+    return total;
 }
 
 export function expansionTier(radius: number): number {
@@ -42,35 +47,41 @@ export function islandArea(radius: number): number {
 }
 
 export function playerDamage(s: Skills): number {
-    return 1 + Math.floor(s.power / 2);
+    return 1 + Math.floor((s.power ?? 0) / 2);
 }
 
 export function playerSpeedMul(s: Skills): number {
-    return 1 + s.speed * 0.08;
+    return 1 + (s.speed ?? 0) * 0.08;
 }
 
 export function robotSpeedMul(s: Skills): number {
-    return 1 + s.logistics * 0.1;
+    return 1 + (s.robot_speed ?? 0) * 0.05;
 }
 
 export function haulerCarry(s: Skills, techs: TechId[] = []): number {
-    return ROBOTS.hauler.carry + Math.floor(s.logistics / 2) + techEffects(techs).carryBonus;
+    return ROBOTS.hauler.carry + Math.floor((s.carry_capacity ?? 0) / 2) + techEffects(techs).carryBonus;
 }
 
 export function tradeBonus(s: Skills): number {
-    return s.trade * 0.04;
+    return (s.trade ?? 0) * 0.04;
 }
 
+// Универсальные функции для любого навыка
 export function skillValue(key: SkillKey, s: Skills): string {
-    switch (key) {
-        case 'power': return 'урон ' + playerDamage(s);
-        case 'speed': return 'скорость ×' + playerSpeedMul(s).toFixed(2);
-        case 'logistics': return 'роботы ×' + robotSpeedMul(s).toFixed(1) + ' · груз ' + haulerCarry(s);
-        case 'trade': return 'выручка +' + Math.round(tradeBonus(s) * 100) + '%';
+    const def = SKILL_BY_KEY[key];
+    if (!def) return '';
+    const lvl = s[key] ?? 0;
+    const eff = def.effects(lvl);
+    const first = Object.entries(eff)[0];
+    if (!first) return lvl.toString();
+    const [name, val] = first;
+    if (typeof val === 'number') {
+        return name + ': ' + (val >= 1 && val <= 3 ? '×' + val.toFixed(2) : val.toString());
     }
+    return String(val);
 }
 
 export function skillNext(key: SkillKey, s: Skills): string {
-    const next: Skills = { ...s, [key]: Math.min(SKILL_MAX, s[key] + 1) };
+    const next: Skills = { ...s, [key]: Math.min(SKILL_MAX, (s[key] ?? 0) + 1) };
     return skillValue(key, next);
 }

@@ -135,6 +135,8 @@ export function TechTree() {
                                 {TECHS.map((t) =>
                                     t.req.map((rid) => {
                                         const r = TECH_BY_ID[rid];
+                                        if (!r) return null; // Пропускаем несуществующие требования
+
                                         const x1 = nx(r) + COL_W;
                                         const y1 = ny(r) + NODE_H / 2;
                                         const x2 = nx(t);
@@ -142,7 +144,11 @@ export function TechTree() {
                                         const mid = (x1 + x2) / 2;
                                         const lit = techs.includes(rid);
                                         const flowing = lit && activeId === t.id;
-                                        const col = TIER_META[t.tier].color;
+
+                                        // Безопасное получение цвета с фолбэком на 0-й тир
+                                        const meta = TIER_META[t.tier] || TIER_META[0];
+                                        const col = meta.color;
+
                                         return (
                                             <path
                                                 key={rid + '-' + t.id}
@@ -151,7 +157,7 @@ export function TechTree() {
                                                 style={lit ? { stroke: col, color: col } : undefined}
                                             />
                                         );
-                                    }),
+                                    }).filter(Boolean) // Убираем null
                                 )}
                             </svg>
 
@@ -163,7 +169,7 @@ export function TechTree() {
 
                             {TECHS.map((t) => {
                                 const st = statusOf(t, techs, activeId);
-                                const meta = TIER_META[t.tier];
+                                const meta = TIER_META[t.tier] || TIER_META[0];
                                 const isPick = pick === t.id;
                                 return (
                                     <button

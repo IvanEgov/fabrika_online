@@ -3,20 +3,56 @@ export type ProductType = 'brick' | 'ingot' | 'tools' | 'plank' | 'glass' | 'cir
 export type BoostType = 'boost_speed' | 'boost_yield' | 'boost_eff';
 export type ItemType = ResourceType | ProductType | BoostType;
 export type BuildingType =
-    | 'furnace' | 'sawmill' | 'glassworks' | 'lab'
+    // Производство (существующие)
+    | 'furnace' | 'sawmill' | 'glassworks' | 'lab' | 'smelter' | 'workshop' | 'megafurnace'
+    // Хранение (существующие)
     | 'store1' | 'warehouse' | 'store9'
-    | 'smelter' | 'workshop' | 'megafurnace';
+    // Новые производственные
+    | 'bakery' | 'farm' | 'well' | 'quarry' | 'mine' | 'oil_rig' | 'chemical_plant' | 'steel_mill'
+    | 'electronics_factory' | 'car_factory' | 'plane_factory' | 'nanotech_lab'
+    // Новые склады
+    | 'silo' | 'tank_farm' | 'mega_warehouse'
+    // Энергия
+    | 'windmill' | 'water_wheel' | 'steam_engine' | 'generator' | 'solar_panel' | 'nuclear_plant' | 'fusion_reactor'
+    // Наука
+    | 'library' | 'university' | 'observatory' | 'data_center' | 'ai_core'
+    // Оборона
+    | 'wall' | 'tower' | 'barracks' | 'bunker' | 'shield_generator'
+    // Декор
+    | 'fountain' | 'garden' | 'statue' | 'lamp'
+    // Особые
+    | 'market_stall' | 'bank' | 'spaceport';
+
 export type RobotKind = 'breaker' | 'hauler';
 export type PlayMode = 'move' | 'break';
 export type Dir = 'N' | 'E' | 'S' | 'W';
 export type Turn = 'left' | 'straight' | 'right';
-export type SkillKey = 'power' | 'speed' | 'logistics' | 'trade';
+export type SkillKey =
+    | 'power' | 'mining_speed' | 'craft_speed' | 'yield_boost' | 'energy_eff'
+    | 'furnace_master' | 'smelter_master' | 'lab_master' | 'auto_boost' | 'overclock'
+    | 'speed' | 'robot_speed' | 'carry_capacity' | 'belt_speed' | 'belt_capacity'
+    | 'robot_count' | 'pathfinding' | 'storage_eff' | 'logistics_master' | 'teleport'
+    | 'trade' | 'haggle' | 'market_insight' | 'tax_free' | 'investment'
+    | 'bulk_buy' | 'export_master' | 'quest_reward' | 'research_fund' | 'island_tycoon'
+    | 'research_speed' | 'xp_boost' | 'discovery' | 'blueprint' | 'innovation'
+    | 'defense' | 'wall_master' | 'trap_master' | 'guard_robots' | 'alertness';
 
+export type Skills = Record<SkillKey, number>;
 export type TechId =
-    | 'logging' | 'masonry' | 'hydraulics'
-    | 'glassmaking' | 'mechanics' | 'logistics1'
-    | 'electronics' | 'geology' | 'trade1'
-    | 'automation' | 'industry' | 'megaproject';
+    // Камень
+    | 'logging' | 'masonry' | 'hydraulics' | 'fire' | 'pottery' | 'agriculture'
+    // Бронза
+    | 'glassmaking' | 'mechanics' | 'logistics1' | 'bronze_work' | 'wheel' | 'writing' | 'sailing'
+    // Железо
+    | 'electronics' | 'geology' | 'trade1' | 'iron_work' | 'construction' | 'currency' | 'mathematics'
+    // Индустриальная
+    | 'automation' | 'industry' | 'steam' | 'railway' | 'chemistry' | 'banking' | 'factory'
+    // Электрическая
+    | 'electricity' | 'radio' | 'combustion' | 'mass_production' | 'flight'
+    // Цифровая
+    | 'computers' | 'internet' | 'robotics' | 'ai'
+    // Космическая
+    | 'rocketry' | 'satellites' | 'space_station' | 'megaproject';
 
 export interface Tech {
     id: TechId;
@@ -46,8 +82,6 @@ export type Tool =
     | null;
 
 export interface Coord { x: number; y: number; }
-
-export interface Skills { power: number; speed: number; logistics: number; trade: number; }
 
 export interface Belt { dir: Dir; item: ItemType | null; stuck: number; filter: ItemType | null; }
 

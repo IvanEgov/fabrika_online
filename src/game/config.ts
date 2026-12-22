@@ -35,12 +35,6 @@ export function nodeTargetFor(radius: number): number {
     return Math.round(NODE_TARGET * Math.pow(radius / MAP_RADIUS, 1.6));
 }
 
-export const SKILL_META: Record<SkillKey, { name: string; icon: string; color: number; desc: string }> = {
-    power: { name: 'Сила удара', icon: '💥', color: 0xff8a8a, desc: 'Каждые 2 очка: +1 урон по узлу' },
-    speed: { name: 'Ноги', icon: '🏃', color: 0x7ef0b2, desc: '+8% к скорости персонажа за очко' },
-    logistics: { name: 'Логистика', icon: '🤖', color: 0x63b3ed, desc: '+10% скорости роботов; каждые 2 очка +1 к грузу' },
-    trade: { name: 'Торговля', icon: '💰', color: 0xffd700, desc: '+4% к выручке на рынке за очко' },
-};
 
 export const STORAGE: Partial<Record<BuildingType, { slots: number; energy: number }>> = {
     store1: { slots: 1, energy: 2 },
@@ -93,6 +87,7 @@ export const RESOURCES: Record<ResourceType, { hp: number; drops: number; weight
 };
 
 export const BUILDINGS: Record<BuildingType, { name: string; icon: string; w: number; h: number; price: number; buildMs: number; color: number; unlockLevel?: number }> = {
+    // === Существующие ===
     furnace: { name: 'Печь', icon: '🔥', w: 2, h: 2, price: 200, buildMs: 30000, color: 0xb7791f },
     sawmill: { name: 'Лесопилка', icon: '🪚', w: 2, h: 2, price: 300, buildMs: 25000, color: 0x8a6d3b },
     smelter: { name: 'Плавильня', icon: '⚙️', w: 3, h: 3, price: 400, buildMs: 60000, color: 0xc05621 },
@@ -103,6 +98,59 @@ export const BUILDINGS: Record<BuildingType, { name: string; icon: string; w: nu
     store1: { name: 'Ящик', icon: '🧰', w: 1, h: 1, price: 60, buildMs: 12000, color: 0x8a6d3b },
     warehouse: { name: 'Склад', icon: '📦', w: 2, h: 2, price: 250, buildMs: 30000, color: 0x718096 },
     store9: { name: 'Депо', icon: '🏬', w: 3, h: 3, price: 700, buildMs: 60000, color: 0x4a5568 },
+
+    // === Новые производственные ===
+    bakery: { name: 'Пекарня', icon: '🥖', w: 2, h: 2, price: 350, buildMs: 35000, color: 0xd69e2e },
+    farm: { name: 'Ферма', icon: '🌾', w: 4, h: 4, price: 400, buildMs: 50000, color: 0x68d391 },
+    well: { name: 'Колодец', icon: '🪣', w: 1, h: 1, price: 150, buildMs: 20000, color: 0x4299e1 },
+    quarry: { name: 'Каменоломня', icon: '⛏️', w: 3, h: 3, price: 600, buildMs: 70000, color: 0x718096 },
+    mine: { name: 'Шахта', icon: '🕳️', w: 3, h: 3, price: 900, buildMs: 90000, color: 0x4a5568 },
+    oil_rig: { name: 'Нефтяная вышка', icon: '🛢️', w: 4, h: 4, price: 2000, buildMs: 150000, color: 0x2d3748 },
+    chemical_plant: { name: 'Химзавод', icon: '🧪', w: 4, h: 4, price: 2500, buildMs: 180000, color: 0x38b2ac },
+    steel_mill: { name: 'Сталелитейный', icon: '🏗️', w: 5, h: 5, price: 3000, buildMs: 220000, color: 0xa0aec0 },
+    electronics_factory: { name: 'Электроника', icon: '💠', w: 4, h: 4, price: 4000, buildMs: 280000, color: 0x63b3ed },
+    car_factory: { name: 'Автозавод', icon: '🚗', w: 5, h: 5, price: 5000, buildMs: 350000, color: 0xe53e3e },
+    plane_factory: { name: 'Авиастроение', icon: '✈️', w: 6, h: 6, price: 8000, buildMs: 450000, color: 0x4299e1 },
+    nanotech_lab: { name: 'Нанотехнологии', icon: '🔬', w: 4, h: 4, price: 10000, buildMs: 500000, color: 0xb794f4 },
+
+    // === Новые склады ===
+    silo: { name: 'Силос', icon: '🌽', w: 2, h: 2, price: 400, buildMs: 40000, color: 0xd69e2e },
+    tank_farm: { name: 'Резервуары', icon: '🛢️', w: 3, h: 3, price: 900, buildMs: 80000, color: 0x2d3748 },
+    mega_warehouse: { name: 'Мегасклад', icon: '🏢', w: 4, h: 4, price: 2500, buildMs: 200000, color: 0x4a5568 },
+
+    // === Энергия ===
+    windmill: { name: 'Мельница', icon: '🌬️', w: 2, h: 2, price: 300, buildMs: 40000, color: 0xe2e8f0 },
+    water_wheel: { name: 'Водяное колесо', icon: '💧', w: 2, h: 2, price: 400, buildMs: 50000, color: 0x4299e1 },
+    steam_engine: { name: 'Паровая машина', icon: '🚂', w: 3, h: 3, price: 800, buildMs: 80000, color: 0x718096 },
+    generator: { name: 'Генератор', icon: '⚡', w: 3, h: 3, price: 1200, buildMs: 100000, color: 0xffd700 },
+    solar_panel: { name: 'Солнечные панели', icon: '☀️', w: 4, h: 4, price: 2500, buildMs: 150000, color: 0xf6ad55 },
+    nuclear_plant: { name: 'АЭС', icon: '☢️', w: 5, h: 5, price: 8000, buildMs: 400000, color: 0x48bb78 },
+    fusion_reactor: { name: 'Термоядерный реактор', icon: '🌟', w: 6, h: 6, price: 20000, buildMs: 800000, color: 0xb794f4 },
+
+    // === Наука ===
+    library: { name: 'Библиотека', icon: '📚', w: 2, h: 2, price: 500, buildMs: 60000, color: 0x8b5a2b },
+    university: { name: 'Университет', icon: '🎓', w: 3, h: 3, price: 1500, buildMs: 120000, color: 0x553c9a },
+    observatory: { name: 'Обсерватория', icon: '🔭', w: 3, h: 3, price: 3000, buildMs: 200000, color: 0x2d3748 },
+    data_center: { name: 'Дата-центр', icon: '💻', w: 4, h: 4, price: 5000, buildMs: 300000, color: 0x1a365d },
+    ai_core: { name: 'Ядро ИИ', icon: '🧠', w: 5, h: 5, price: 15000, buildMs: 600000, color: 0xb794f4 },
+
+    // === Оборона ===
+    wall: { name: 'Стена', icon: '🧱', w: 1, h: 1, price: 100, buildMs: 15000, color: 0x718096 },
+    tower: { name: 'Башня', icon: '🗼', w: 2, h: 2, price: 400, buildMs: 50000, color: 0x4a5568 },
+    barracks: { name: 'Казармы', icon: '⚔️', w: 3, h: 3, price: 800, buildMs: 90000, color: 0x9b2c2c },
+    bunker: { name: 'Бункер', icon: '🏰', w: 3, h: 3, price: 2000, buildMs: 150000, color: 0x2d3748 },
+    shield_generator: { name: 'Генератор щита', icon: '🛡️', w: 4, h: 4, price: 10000, buildMs: 400000, color: 0x63b3ed },
+
+    // === Декор ===
+    fountain: { name: 'Фонтан', icon: '⛲', w: 2, h: 2, price: 200, buildMs: 30000, color: 0x4299e1 },
+    garden: { name: 'Сад', icon: '🌸', w: 3, h: 3, price: 350, buildMs: 40000, color: 0x68d391 },
+    statue: { name: 'Статуя', icon: '🗿', w: 2, h: 2, price: 500, buildMs: 50000, color: 0xa0aec0 },
+    lamp: { name: 'Фонарь', icon: '💡', w: 1, h: 1, price: 80, buildMs: 10000, color: 0xffd700 },
+
+    // === Особые ===
+    market_stall: { name: 'Торговая лавка', icon: '🏪', w: 2, h: 2, price: 300, buildMs: 40000, color: 0xd69e2e },
+    bank: { name: 'Банк', icon: '🏦', w: 3, h: 3, price: 1500, buildMs: 150000, color: 0x2b6cb0 },
+    spaceport: { name: 'Космодром', icon: '🚀', w: 6, h: 6, price: 30000, buildMs: 1000000, color: 0x553c9a },
 };
 
 export const RECIPES: Partial<Record<BuildingType, Recipe>> = {

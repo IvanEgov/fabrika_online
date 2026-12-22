@@ -170,7 +170,7 @@ export class IslandScene extends Phaser.Scene {
                 this.demolish(cell);
                 return;
             }
-            if (onTerminal) { this.goToTerminal(); return; }
+            if (onTerminal) { this.openMarket(); return; }
 
             const node = state.nodes.find((n) => n.x === cell.x && n.y === cell.y);
             if (node && (p.rightButtonDown() || state.mode === 'break')) { this.attack(node); return; }
@@ -191,7 +191,7 @@ export class IslandScene extends Phaser.Scene {
         });
         this.input.keyboard?.on('keydown-Q', () => useGameStore.getState().setMode('move'));
         this.input.keyboard?.on('keydown-E', () => useGameStore.getState().setMode('break'));
-        this.input.keyboard?.on('keydown-R', () => this.goToTerminal());
+        this.input.keyboard?.on('keydown-R', () => this.openMarket());
         this.input.keyboard?.on('keydown-C', () => { const s = useGameStore.getState(); s.setTechOpen(!s.techOpen); sfx.open(); });
         this.input.keyboard?.on('keydown-F', () => { useGameStore.getState().rotateBelt(); sfx.rotate(); this.drawGhost(this.hoverCell); });
         this.input.keyboard?.on('keydown-B', () => {
@@ -212,7 +212,7 @@ export class IslandScene extends Phaser.Scene {
 
         this.unsub = useGameStore.subscribe((s, prev) => {
             if (s.tool !== prev.tool) { this.clearGhost(); this.painting = false; }
-            if (s.marketRequest !== prev.marketRequest) this.goToTerminal();
+            if (s.marketRequest !== prev.marketRequest) this.openMarket();
             if (s.worldKey !== prev.worldKey) { this.scene.restart(); return; }
 
             if (s.islandRadius !== prev.islandRadius) {
@@ -711,7 +711,7 @@ export class IslandScene extends Phaser.Scene {
             unlockAudio();
             const s = useGameStore.getState();
             if (s.tool && (s.tool.kind === 'belt' || s.tool.kind === 'splitter')) { this.connectTerminal(); return; }
-            this.goToTerminal();
+            this.openMarket();
         });
         hit.on('pointerover', () => c.setScale(1.14));
         hit.on('pointerout', () => c.setScale(1));
@@ -720,26 +720,17 @@ export class IslandScene extends Phaser.Scene {
         this.tweens.add({ targets: halo, scale: 1.25, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
 
-    private goToTerminal() {
+    private openMarket() {
         const st = useGameStore.getState();
+        if (st.marketOpen) return; // Уже открыт
+
+        // Сбрасываем инструменты и движение
         if (st.tool) { st.setTool(null); this.clearGhost(); }
-        if (st.marketOpen) return;
-        if (this.busy) this.cancel();
-        const open = () => { useGameStore.getState().setMarketOpen(true); sfx.open(); };
-        const r = this.radius;
-        for (const d of DIRS) {
-            const spot: Coord = { x: TERMINAL_CELL.x + d.x, y: TERMINAL_CELL.y + d.y };
-            if (!isOnIsland(spot.x, spot.y, r) || this.blocked.has(key(spot))) continue;
-            const path = findPath(this.playerCell, spot, this.blocked, r);
-            if (path.length === 0) continue;
-            this.pending = open;
-            this.path = path.slice(1);
-            this.busy = true;
-            this.drawPath(path);
-            this.step();
-            return;
-        }
-        open();
+        this.cancel();
+
+        // Мгновенно открываем рынок
+        useGameStore.getState().setMarketOpen(true);
+        sfx.open();
     }
 
     // ---------- игрок ----------
@@ -944,7 +935,11 @@ export class IslandScene extends Phaser.Scene {
 
     private botStep(bot: Bot, done: () => void) {
         const next = bot.path.shift();
-        if (!next) { done(); return; }
+        if (!next) {
+            // Путь пуст — не вызываем done() мгновенно, а ждём 200мс чтобы разорвать цикл
+            this.time.delayedCall(200, () => done());
+            return;
+        }
         const p = toPixel(next);
         const d = Phaser.Math.Distance.Between(bot.root.x, bot.root.y, p.x, p.y);
         const st = useGameStore.getState();
@@ -1053,7 +1048,8 @@ export class IslandScene extends Phaser.Scene {
                 return;
             }
         }
-        this.botIdle(bot, 1500 + Math.random() * 1200);
+        this.botIdle(bot, 2000 + Math.random() * 1400);
+        return;
     }
 
     private botBreak(bot: Bot, id: string) {

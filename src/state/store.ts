@@ -21,6 +21,8 @@ import { isStorage, emptySlots, slotsOf, storeAdd, storeTake, slotRoom, storedTo
 import { emptySkills, expansionCost, canExpand, nextRadius, totalSpent } from '../game/skills';
 import { TECH_BY_ID, techEffects, techReady, buildingTech } from '../game/techs';
 
+
+
 interface GameState {
     money: number;
     inventory: Record<ItemType, number>;
@@ -222,24 +224,6 @@ export function availableOf(s: { inventory: Record<ItemType, number>; buildings:
     for (const it of ALL_ITEMS) out[it] = (s.inventory[it] ?? 0) + (stored[it] ?? 0);
     return out;
 }
-// Автосохранение каждые 30 секунд
-import { saveGame } from '../services/storage';
-import { useAuthStore } from './authStore';
-
-let autoSaveInterval: ReturnType<typeof setInterval> | null = null;
-
-function startAutoSave() {
-    if (autoSaveInterval) return;
-    autoSaveInterval = setInterval(() => {
-        const auth = useAuthStore.getState();
-        if (auth.user && auth.cloudSync) {
-            saveGame(auth.user.uid, 'main').catch(console.error);
-        }
-    }, 30000);
-}
-
-// Запустите автосохранение при инициализации
-startAutoSave();
 
 export const useGameStore = create<GameState>()(
     persist(
@@ -355,8 +339,12 @@ export const useGameStore = create<GameState>()(
             spendSkill: (skill) => {
                 const s = get();
                 if (s.skillPoints <= 0) return false;
-                if (s.skills[skill] >= SKILL_MAX) return false;
-                set({ skills: { ...s.skills, [skill]: s.skills[skill] + 1 }, skillPoints: s.skillPoints - 1 });
+                const current = s.skills[skill] ?? 0;
+                if (current >= SKILL_MAX) return false;
+                set({
+                    skills: { ...s.skills, [skill]: current + 1 },
+                    skillPoints: s.skillPoints - 1,
+                });
                 return true;
             },
 
@@ -789,10 +777,88 @@ export const useGameStore = create<GameState>()(
     ),
 );
 
+// ===== АВТОСОХРАНЕНИЕ =====
+import { saveGame } from '../services/storage';
+import { useAuthStore } from './authStore';
+
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave = false;
+
+/** Дебаунс-сохранение: вызывает сохранение через 2 секунды после последнего изменения */
+function scheduleAutoSave() {
+    pendingSave = true;
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+        const auth = useAuthStore.getState();
+        if (auth.user && auth.cloudSync) {
+            saveGame(auth.user.uid, 'main')
+                .then(() => { pendingSave = false; })
+                .catch((e) => console.error('Авто-сохранение не удалось:', e));
+        }
+    }, 2000);
+}
+
+// Подписываемся на важные изменения и автоматически сохраняем
+useGameStore.subscribe((state, prevState) => {
+    // Сохраняем только если изменилось что-то существенное
+    const significant =
+        state.money !== prevState.money ||
+        state.level !== prevState.level ||
+        state.buildings.length !== prevState.buildings.length ||
+        state.techs.length !== prevState.techs.length ||
+        state.islandRadius !== prevState.islandRadius ||
+        Object.keys(state.belts).length !== Object.keys(prevState.belts).length ||
+        Object.keys(state.splitters).length !== Object.keys(prevState.splitters).length ||
+        state.nodes.length !== prevState.nodes.length ||
+        state.robots.length !== prevState.robots.length;
+
+    if (significant) scheduleAutoSave();
+});
+
+// Сохранение при закрытии вкладки/перезагрузке
+if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', () => {
+        const auth = useAuthStore.getState();
+        if (auth.user && auth.cloudSync && pendingSave) {
+            // Синхронная попытка сохранить через Beacon API
+            const state = useGameStore.getState();
+            const data = {
+                userId: auth.user.uid,
+                slot: 'main',
+                money: state.money,
+                level: state.level,
+                islandRadius: state.islandRadius,
+                // Минимальные критичные поля
+                techs: state.techs,
+                skills: state.skills,
+                updatedAt: Date.now(),
+            };
+            try {
+                navigator.sendBeacon(
+                    'https://firestore.googleapis.com/v1/projects/' +
+                    import.meta.env.VITE_FIREBASE_PROJECT_ID +
+                    '/databases/(default)/documents/saves/' + auth.user.uid + '_main',
+                    JSON.stringify({ fields: data })
+                );
+            } catch (e) {
+                console.warn('Beacon save failed', e);
+            }
+        }
+    });
+
+    // Сохранение каждые 60 секунд независимо от действий
+    setInterval(() => {
+        const auth = useAuthStore.getState();
+        if (auth.user && auth.cloudSync) {
+            saveGame(auth.user.uid, 'main').catch(console.error);
+        }
+    }, 60000);
+}
 export function buildingAt(buildings: Building[], x: number, y: number): Building | null {
     for (const b of buildings) if (inFootprint(b, x, y)) return b;
     return null;
 }
+
 export function isReservedCell(x: number, y: number): boolean {
     if (x === TERMINAL_CELL.x && y === TERMINAL_CELL.y) return true;
     return Math.abs(x - TERMINAL_CELL.x) + Math.abs(y - TERMINAL_CELL.y) === 1;
