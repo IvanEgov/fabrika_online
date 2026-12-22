@@ -1,5 +1,7 @@
 ﻿import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/store';
+import { useAuthStore } from '../state/authStore';
+import { saveGame } from '../services/storage';
 import { ITEMS, RESOURCE_TYPES, PRODUCT_TYPES, BOOST_TYPES, ENERGY_REGEN_MS, ROBOTS, ALL_ITEMS, MAX_RADIUS } from '../game/config';
 import { maxEnergy, xpNeed, sellBonus } from '../game/economy';
 import { storedTotal } from '../game/storage';
@@ -55,7 +57,16 @@ export function GameUI() {
     const toggleSpeed = useGameStore((s) => s.toggleSpeed);
     const reset = useGameStore((s) => s.reset);
 
+    // Аутентификация
+    const user = useAuthStore((s) => s.user);
+    const setModalOpen = useAuthStore((s) => s.setModalOpen);
+    const logoutAndClear = useAuthStore((s) => s.logoutAndClear);
+    const cloudSync = useAuthStore((s) => s.cloudSync);
+    const setCloudSync = useAuthStore((s) => s.setCloudSync);
+
     const [now, setNow] = useState(Date.now());
+    const [saving, setSaving] = useState(false);
+
     useEffect(() => {
         const id = setInterval(() => setNow(Date.now()), 400);
         return () => clearInterval(id);
@@ -79,6 +90,20 @@ export function GameUI() {
     const readyTechs = TECHS.filter((t) => !techs.includes(t.id) && techReady(t.id, techs)).length;
     const rProg = research ? Math.min(1, (now - research.startedAt) / research.ms) : 0;
 
+    const handleSave = async () => {
+        if (!user) return;
+        setSaving(true);
+        try {
+            await saveGame(user.uid, 'main');
+            sfx.quest();
+            alert('Игра сохранена в облако!');
+        } catch (e) {
+            alert('Ошибка сохранения: ' + e);
+        } finally {
+            setSaving(false);
+        }
+    };
+
     return (
         <>
             <div className="hud-card hud-left">
@@ -89,6 +114,51 @@ export function GameUI() {
                 </div>
                 <div className="bar"><div className="bar-fill xp" style={{ width: Math.min(100, (num(xp) / need) * 100) + '%' }} /></div>
 
+                {/* Кнопка профиля */}
+                <button
+                    className="ctl profile-btn"
+                    style={{ width: '100%', marginTop: 10 }}
+                    onClick={() => { unlockAudio(); setModalOpen(true); }}
+                    title={user ? 'Профиль: ' + user.email : 'Войти в аккаунт'}
+                >
+                    {user ? '👤 ' + (user.email?.split('@')[0] || 'Профиль') : '🔐 Войти / Регистрация'}
+                </button>
+
+                {/* Облачное сохранение */}
+                {user && (
+                    <div className="cloud-controls">
+                        <label className="cloud-toggle">
+                            <input
+                                type="checkbox"
+                                checked={cloudSync}
+                                onChange={(e) => setCloudSync(e.target.checked)}
+                            />
+                            ☁️ Облачное сохранение
+                        </label>
+                        {cloudSync && (
+                            <button
+                                className="trade-btn"
+                                onClick={handleSave}
+                                disabled={saving}
+                            >
+                                {saving ? '⏳ Сохранение...' : '💾 Сохранить'}
+                            </button>
+                        )}
+                        <button
+                            className="trade-btn"
+                            style={{ borderColor: '#ff8a8a' }}
+                            onClick={async () => {
+                                if (confirm('Выйти из аккаунта?')) {
+                                    await logoutAndClear();
+                                }
+                            }}
+                        >
+                            Выйти
+                        </button>
+                    </div>
+                )}
+
+                {/* Рынок */}
                 <button
                     className="ctl"
                     style={{
@@ -101,6 +171,7 @@ export function GameUI() {
                     📡 ВОЙТИ НА РЫНОК
                 </button>
 
+                {/* Исследования */}
                 <button
                     className={'ctl tech-cta' + (research ? ' busy' : readyTechs > 0 ? ' pulse' : '')}
                     title="Дерево исследований: технологии за монеты и материалы"
@@ -112,6 +183,7 @@ export function GameUI() {
                 </button>
                 {research && <div className="bar tiny"><div className="bar-fill research" style={{ width: rProg * 100 + '%' }} /></div>}
 
+                {/* Навыки и расширение */}
                 <div className="hud-actions">
                     <button
                         className={'ctl skill-btn' + (num(skillPoints) > 0 ? ' pulse' : '')}
@@ -132,6 +204,7 @@ export function GameUI() {
                     </button>
                 </div>
 
+                {/* Территория */}
                 <div className="hud-territory">
                     🗺 радиус <b>{num(islandRadius)}</b>/{MAX_RADIUS} · {islandArea(islandRadius)} клеток
                     <span className="hud-dim"> · удар {playerDamage(skills)} · груз {haulerCarry(skills, techs)}</span>
@@ -141,11 +214,14 @@ export function GameUI() {
                     <span className="hud-dim"> · цеха ×{eff.prodSpeed.toFixed(2)} · ленты ×{eff.beltSpeed.toFixed(2)}</span>
                 </div>
 
+                {/* Настройки */}
                 <div className="hud-controls">
                     <button className="ctl" onClick={() => { unlockAudio(); toggleMute(); }} title="Звук">{muted ? '🔇' : '🔊'}</button>
                     <button className="ctl" onClick={() => { unlockAudio(); toggleSpeed(); }} title="Скорость игры">⏩ {speed}×</button>
                     <button className="ctl danger" title="Новая игра" onClick={() => { unlockAudio(); if (window.confirm('Сбросить весь прогресс и начать заново?')) reset(); }}>↺</button>
                 </div>
+
+                {/* Роботы */}
                 <div className="hud-robots">
                     <span title="Разрушители">⛏️ {breakers}/{ROBOTS.breaker.max + eff.robotMaxBonus}</span>
                     <span title="Носильщики">📦 {haulers}/{ROBOTS.hauler.max + eff.robotMaxBonus}</span>
@@ -158,6 +234,7 @@ export function GameUI() {
                 </div>
             </div>
 
+            {/* Режимы */}
             <div className="mode-bar">
                 <button className={'mode-btn' + (mode === 'move' ? ' on' : '')} onClick={() => { unlockAudio(); setMode('move'); }}>
                     <b>🖱️ Движение</b><i>ЛКМ — идти · Q</i>
@@ -167,6 +244,7 @@ export function GameUI() {
                 </button>
             </div>
 
+            {/* Инвентарь */}
             <div className="hud-card hud-right">
                 <div className="hud-money">💰 {moneySafe.toLocaleString('ru-RU')}</div>
                 <div className="hud-energy">

@@ -18,3 +18,4 @@ const app = initializeApp(firebaseConfig);
 // Экспортируем сервисы для использования в приложении
 export const db = getFirestore(app);
 export const auth = getAuth(app);
+export default app;

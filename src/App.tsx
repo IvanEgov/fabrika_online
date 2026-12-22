@@ -1,3 +1,4 @@
+import { AuthModal } from './components/AuthModal';
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { IslandScene } from './game/scenes/IslandScene';
@@ -38,6 +39,10 @@ export default function App() {
             <TechTree />
             <WelcomeCard />
             <VictoryModal />
+            <AuthModal />
+            <WelcomeCard />
+            <VictoryModal />
         </div>
     );
+ 
 }

@@ -222,6 +222,24 @@ export function availableOf(s: { inventory: Record<ItemType, number>; buildings:
     for (const it of ALL_ITEMS) out[it] = (s.inventory[it] ?? 0) + (stored[it] ?? 0);
     return out;
 }
+// јвтосохранение каждые 30 секунд
+import { saveGame } from '../services/storage';
+import { useAuthStore } from './authStore';
+
+let autoSaveInterval: ReturnType<typeof setInterval> | null = null;
+
+function startAutoSave() {
+    if (autoSaveInterval) return;
+    autoSaveInterval = setInterval(() => {
+        const auth = useAuthStore.getState();
+        if (auth.user && auth.cloudSync) {
+            saveGame(auth.user.uid, 'main').catch(console.error);
+        }
+    }, 30000);
+}
+
+// «апустите автосохранение при инициализации
+startAutoSave();
 
 export const useGameStore = create<GameState>()(
     persist(
