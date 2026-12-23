@@ -1,3 +1,5 @@
+import { RENEWABLE_GENERATORS, FUEL_GENERATORS } from '../game/config';
+import { extraCost as getExtraCost } from '../game/buildingCosts';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
@@ -223,6 +225,66 @@ function levelUps(xp: number, level: number, points: number): { xp: number; leve
 function inFootprint(b: Building, x: number, y: number): boolean {
     return footprint(b.type, b.x, b.y).some((c) => c.x === x && c.y === y);
 }
+/** Забирает доп.материалы (frame/glue/tools) — сначала с инвентаря, потом со складов */
+function takeExtra(
+    inventory: Record<ItemType, number>,
+    buildings: Building[],
+    need: { frame: number; glue: number; tools: number },
+): { taken: Partial<Record<'frame' | 'glue' | 'tools', number>>; ok: boolean } {
+    const map: Record<'frame' | 'glue' | 'tools', ItemType> = {
+        frame: 'frame', glue: 'glue', tools: 'tools',
+    };
+    const taken: Partial<Record<'frame' | 'glue' | 'tools', number>> = {};
+
+    for (const k of ['frame', 'glue', 'tools'] as const) {
+        const left = need[k];
+        if (!left) { taken[k] = 0; continue; }
+
+        let remain = left;
+
+        // Сначала — инвентарь
+        const fromInv = Math.min(inventory[map[k]] ?? 0, remain);
+        inventory[map[k]] = (inventory[map[k]] ?? 0) - fromInv;
+        remain -= fromInv;
+
+        // Потом — со складов (берём с любых ячеек)
+        if (remain > 0) {
+            for (const b of buildings) {
+                if (remain <= 0) break;
+                if (!b.slots) continue;
+                for (const sl of b.slots) {
+                    if (remain <= 0) break;
+                    if (sl.item !== map[k] || sl.n <= 0) continue;
+                    const take = Math.min(sl.n, remain);
+                    sl.n -= take;
+                    if (sl.n === 0) sl.item = null;
+                    remain -= take;
+                }
+            }
+        }
+
+        taken[k] = left - remain;
+        if (remain > 0) return { taken, ok: false };
+    }
+    return { taken, ok: true };
+}
+
+/** Есть ли у игрока достаточно доп.материалов (инвентарь + склады) */
+function hasExtra(
+    inventory: Record<ItemType, number>,
+    buildings: Building[],
+    need: { frame: number; glue: number; tools: number },
+): boolean {
+    const map: Record<'frame' | 'glue' | 'tools', ItemType> = {
+        frame: 'frame', glue: 'glue', tools: 'tools',
+    };
+    const stored = storedTotal(buildings);
+    for (const k of ['frame', 'glue', 'tools'] as const) {
+        if (!need[k]) continue;
+        if ((inventory[map[k]] ?? 0) + (stored[map[k]] ?? 0) < need[k]) return false;
+    }
+    return true;
+}
 
 export function availableOf(s: { inventory: Record<ItemType, number>; buildings: Building[] }): Record<ItemType, number> {
     const stored = storedTotal(s.buildings);
@@ -429,10 +491,19 @@ export const useGameStore = create<GameState>()(
                     const bon = computeBonuses(s.buildings, s.techs, s.skills, Date.now());
                     const refund = Math.round(BUILDINGS[b.type].price * (1 - bon.buildDiscount) * DEMOLISH_REFUND);
                     const inventory = { ...s.inventory };
-                    for (const it of Object.keys(b.input) as ItemType[]) inventory[it] += b.input[it] ?? 0;
-                    for (const it of Object.keys(b.output) as ItemType[]) inventory[it] += b.output[it] ?? 0;
-                    for (const sl of slotsOf(b)) if (sl.item && sl.n > 0) inventory[sl.item] += sl.n;
-                    for (const bo of b.boosts) if (bo) inventory[bo] += 1;
+
+                    // Возврат сырья из входных/выходных буферов
+                    for (const it of Object.keys(b.input) as ItemType[]) inventory[it] = (inventory[it] ?? 0) + (b.input[it] ?? 0);
+                    for (const it of Object.keys(b.output) as ItemType[]) inventory[it] = (inventory[it] ?? 0) + (b.output[it] ?? 0);
+                    for (const sl of slotsOf(b)) if (sl.item && sl.n > 0) inventory[sl.item] = (inventory[sl.item] ?? 0) + sl.n;
+                    for (const bo of b.boosts) if (bo) inventory[bo] = (inventory[bo] ?? 0) + 1;
+
+                    // Возврат половины доп.материалов (с округлением вверх)
+                    const es = b.extraSpent ?? {};
+                    if (es.frame) inventory.frame = (inventory.frame ?? 0) + Math.ceil(es.frame * DEMOLISH_REFUND);
+                    if (es.glue) inventory.glue = (inventory.glue ?? 0) + Math.ceil(es.glue * DEMOLISH_REFUND);
+                    if (es.tools) inventory.tools = (inventory.tools ?? 0) + Math.ceil(es.tools * DEMOLISH_REFUND);
+
                     set({ buildings: s.buildings.filter((x2) => x2.id !== b.id), inventory, money: s.money + refund, insideId: null });
                     return { kind: 'building', refund };
                 }
@@ -654,23 +725,49 @@ export const useGameStore = create<GameState>()(
                 const cfg = BUILDINGS[type];
                 if (!cfg) return false;
                 if (cfg.unlockLevel && s.level < cfg.unlockLevel) return false;
-                const need = buildingTech(type);
-                if (need && !s.techs.includes(need)) return false;
+                const needTech = buildingTech(type);
+                if (needTech && !s.techs.includes(needTech)) return false;
                 const bon = computeBonuses(s.buildings, s.techs, s.skills, Date.now());
                 const price = Math.round(cfg.price * (1 - bon.buildDiscount));
                 if (s.money < price) return false;
+
                 const cells = footprint(type, x, y);
                 if (cells.some((c) => c.x === TERMINAL_CELL.x && c.y === TERMINAL_CELL.y)) return false;
                 if (s.nodes.some((n) => cells.some((c) => c.x === n.x && c.y === n.y))) return false;
                 if (cells.some((c) => s.belts[key(c)] || s.splitters[key(c)])) return false;
+
+                // Проверка доп.материалов
+                const need = getExtraCost(type);
+                if (!hasExtra(s.inventory, s.buildings, need)) return false;
+
+                // Списываем доп.материалы
+                const inventory = { ...s.inventory };
+                const buildings = s.buildings.map((b) => ({
+                    ...b,
+                    slots: b.slots ? b.slots.map((sl) => ({ ...sl })) : undefined,
+                }));
+                const { taken, ok } = takeExtra(inventory, buildings, need);
+                if (!ok) return false;
+
+                const spent: Partial<Record<'frame' | 'glue' | 'tools', number>> = {};
+                if (taken.frame) spent.frame = taken.frame;
+                if (taken.glue) spent.glue = taken.glue;
+                if (taken.tools) spent.tools = taken.tools;
+
+                const f = FUEL_GENERATORS[type];
+                const nextFuel = f ? Date.now() + f.intervalMs : null;
+
                 const b: Building = {
                     id: 'b' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36),
                     type, x, y, startedAt: Date.now(), buildMs: cfg.buildMs,
                     builtNotified: false, cycleStartedAt: null, input: {}, output: {},
                     boosts: Array.from({ length: BOOST_SLOTS }, () => null),
                     slots: isStorage(type) ? emptySlots(type) : undefined,
+                    extraSpent: Object.keys(spent).length ? spent : undefined,
+                    nextFuelConsumeAt: nextFuel, // <-- ДОБАВИТЬ ЭТО
                 };
-                set({ money: s.money - price, buildings: [...s.buildings, b], tool: null });
+
+                set({ money: s.money - price, inventory, buildings: [...buildings, b], tool: null });
                 return true;
             },
 

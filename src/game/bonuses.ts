@@ -1,5 +1,5 @@
 import type { Building, BuildingType, Skills, TechId } from './types';
-import { GENERATORS, SCIENCE, AURA, STORAGE, SLOT_CAP } from './config';
+import { RENEWABLE_GENERATORS, FUEL_GENERATORS, SCIENCE, AURA, STORAGE, SLOT_CAP, ITEMS } from './config';
 import { techEffects } from './techs';
 import { isBuilt } from './buildings';
 
@@ -60,8 +60,11 @@ export function computeBonuses(
 
     for (const b of buildings) {
         if (!isBuilt(b)) continue;
-        const g = GENERATORS[b.type];
-        if (g) { genCap += g.cap; genRate += g.rate; }
+        const r = RENEWABLE_GENERATORS[b.type];
+        if (r) { genCap += r.cap; genRate += r.rate; }
+
+        const f = FUEL_GENERATORS[b.type];
+        if (f) { genCap += f.cap; genRate += f.rate; } // Потенциальный бонус для UI
         const sc = SCIENCE[b.type];
         if (sc) science += sc;
         const au = AURA[b.type];
@@ -111,7 +114,8 @@ export function computeBonuses(
 }
 
 export function buildingRole(type: BuildingType): string {
-    if (GENERATORS[type]) return 'Генератор';
+    if (RENEWABLE_GENERATORS[type]) return 'Возобновляемый генератор';
+    if (FUEL_GENERATORS[type]) return 'Топливный генератор';
     if (SCIENCE[type]) return 'Наука';
     if (STORAGE[type]) return 'Хранилище';
     if (AURA[type]) return 'Аура';
@@ -121,12 +125,18 @@ export function buildingRole(type: BuildingType): string {
 }
 
 export function roleSummary(type: BuildingType, slotCap: number): string {
-    const g = GENERATORS[type];
-    if (g) return '⚡+' + g.cap + ' ёмкость · реген +' + Math.round(g.rate * 100) + '%';
+    const r = RENEWABLE_GENERATORS[type];
+    if (r) return '⚡+' + r.cap + ' ёмкость · реген +' + Math.round(r.rate * 100) + '%';
+
+    const f = FUEL_GENERATORS[type];
+    if (f) return '⚡+' + f.cap + ' ёмкость · реген +' + Math.round(f.rate * 100) + '% · ' + f.amount + ITEMS[f.fuel].icon + '/' + (f.intervalMs / 1000) + 'с';
+
     const sc = SCIENCE[type];
     if (sc) return '🔬 исследования +' + Math.round(sc * 100) + '%';
+
     const st = STORAGE[type];
     if (st) return st.slots + ' ячеек × ' + slotCap + ' · ⚡+' + st.energy;
+
     const au = AURA[type];
     if (au) {
         const parts: string[] = [];
@@ -139,6 +149,7 @@ export function roleSummary(type: BuildingType, slotCap: number): string {
         if (au.income) parts.push('+' + au.income + ' 💰/мин');
         return parts.join(' · ');
     }
+
     if (type === 'tower') return '🗼 сама бьёт узлы в радиусе 5';
     if (type === 'wall') return '🧱 дешёвая преграда для пути';
     return '';

@@ -1,8 +1,10 @@
+import { FUEL_GENERATORS, RENEWABLE_GENERATORS } from '../game/config';
+import { storedTotal } from '../game/storage';
 import { useEffect } from 'react';
 import { useGameStore } from '../state/store';
 import {
     BUILDINGS, RECIPES, ITEMS, BOOSTS, BOOST_TYPES, BUFFER_CAP, BOOST_SLOTS, ALL_ITEMS,
-    GENERATORS, SCIENCE, AURA, TOWERS,
+    SCIENCE, AURA, TOWERS,
 } from '../game/config';
 import { recipeText, speedOf, energyCost, yieldBonus } from '../game/economy';
 import { isStorage, slotsOf, storedSum, storedCap } from '../game/storage';
@@ -78,7 +80,7 @@ export function BuildingModal() {
     const cfg = BUILDINGS[b.type];
     const r = RECIPES[b.type];
     const storage = isStorage(b.type);
-    const gen = GENERATORS[b.type];
+    const gen = RENEWABLE_GENERATORS[b.type] ?? FUEL_GENERATORS[b.type];
     const sci = SCIENCE[b.type];
     const aura = AURA[b.type];
     const tower = TOWERS[b.type];
@@ -113,15 +115,45 @@ export function BuildingModal() {
 
                 {gen && (
                     <>
-                        <div className="tech-block-title">Энергосистема острова</div>
+                        <div className="tech-block-title">Энергосистема</div>
                         <div className="tech-costs">
-                            <StatRow label="Это здание даёт ёмкость" value={'⚡ +' + gen.cap} tone="#ffd700" />
-                            <StatRow label="Ускоряет регенерацию" value={'+' + Math.round(gen.rate * 100) + '%'} tone="#7ef0b2" />
+                            <StatRow label="Ёмкость батареи" value={'⚡ +' + gen.cap} tone="#ffd700" />
+                            <StatRow label="Базовый реген" value={'+' + Math.round(gen.rate * 100) + '%'} tone="#7ef0b2" />
                             <StatRow label="Всего энергии сейчас" value={energy + ' / ' + bon.energyCap} />
                             <StatRow label="Общий реген" value={'×' + bon.regen.toFixed(2)} tone="#63b3ed" />
                         </div>
                         <div className="bar small"><div className="bar-fill energy" style={{ width: (bon.energyCap > 0 ? energy / bon.energyCap : 0) * 100 + '%' }} /></div>
-                        <div className="inside-foot">Генераторы работают пассивно — сырьё не нужно. Чем их больше, тем быстрее фабрика дышит.</div>
+                        {(() => {
+                            const f = FUEL_GENERATORS[b.type];
+                            if (!f) return (
+                                <div className="inside-foot">♻️ Возобновляемый источник — работает всегда, топливо не требуется.</div>
+                            );
+                            const next = b.nextFuelConsumeAt ?? 0;
+                            const left = Math.max(0, Math.ceil((next - now) / 1000));
+                            const stored = storedTotal(buildings);
+                            const available = (inventory[f.fuel] ?? 0) + (stored[f.fuel] ?? 0);
+                            const hasFuel = available >= f.amount;
+                            return (
+                                <>
+                                    <div className="tech-costs" style={{ marginTop: 8 }}>
+                                        <StatRow
+                                            label="Расход топлива"
+                                            value={f.amount + ' ' + ITEMS[f.fuel].icon + ' / ' + (f.intervalMs / 1000) + 'с'}
+                                            tone={hasFuel ? '#7ef0b2' : '#ff8a8a'}
+                                        />
+                                        <StatRow
+                                            label="Доступно топлива"
+                                            value={available + ' ' + ITEMS[f.fuel].icon}
+                                            tone={hasFuel ? '#7ef0b2' : '#ff8a8a'}
+                                        />
+                                    </div>
+                                    <div className="inside-foot" style={{ marginTop: 8, color: hasFuel ? undefined : '#ff8a8a' }}>
+                                        ⚠️ Требует {ITEMS[f.fuel].icon} {ITEMS[f.fuel].name}. Без топлива генератор отключается.
+                                        {hasFuel ? ' Следующий расход через ' + left + 'с.' : ' ⛔ НЕДОСТАТОЧНО ТОПЛИВА!'}
+                                    </div>
+                                </>
+                            );
+                        })()}
                     </>
                 )}
 

@@ -6,7 +6,8 @@ import { isStorage, storageEnergy, storeAccepts, slotsOf, storedTotal } from './
 import { networkStep } from './flowNetwork';
 import type { FlowWork } from './flowNetwork';
 import { computeBonuses, familySpeed } from './bonuses';
-
+import { RENEWABLE_GENERATORS, FUEL_GENERATORS, BASE_MAX_ENERGY } from './config';
+import { isBuilt } from '../game/buildings';
 export interface EconomyState {
     money: number;
     inventory: Record<ItemType, number>;
@@ -149,12 +150,75 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         }
     }
 
-    const maxE = bon.energyCap;
-    const regenMs = ENERGY_REGEN_MS / bon.regen;
+    // --- НОВАЯ ЛОГИКА ЭНЕРГИИ С ТОПЛИВОМ ---
+    let actualRegen = 1.0;
+    let maxE = BASE_MAX_ENERGY;
+
+    // 1. Возобновляемые источники работают всегда
+    for (const b of buildings) {
+        const r = RENEWABLE_GENERATORS[b.type];
+        if (r && isBuilt(b)) {
+            actualRegen += r.rate;
+            maxE += r.cap;
+        }
+    }
+
+    // 2. Топливные генераторы
+    for (const b of buildings) {
+        const f = FUEL_GENERATORS[b.type];
+        if (!f || !isBuilt(b)) continue;
+
+        maxE += f.cap;
+
+        if (now >= (b.nextFuelConsumeAt ?? 0)) {
+            const stored = storedTotal(buildings);
+            const available = (inventory[f.fuel] ?? 0) + (stored[f.fuel] ?? 0);
+
+            if (available >= f.amount) {
+                let need = f.amount;
+
+                // Списание с инвентаря
+                const fromInv = Math.min(inventory[f.fuel] ?? 0, need);
+                inventory[f.fuel] = (inventory[f.fuel] ?? 0) - fromInv;
+                need -= fromInv;
+
+                // Списание со складов
+                if (need > 0) {
+                    for (const bld of buildings) {
+                        if (need <= 0) break;
+                        if (!bld.slots) continue;
+                        for (const sl of bld.slots) {
+                            if (need <= 0) break;
+                            if (sl.item === f.fuel && sl.n > 0) {
+                                const take = Math.min(sl.n, need);
+                                sl.n -= take;
+                                if (sl.n === 0) sl.item = null;
+                                need -= take;
+                            }
+                        }
+                    }
+                }
+
+                b.nextFuelConsumeAt = now + f.intervalMs;
+                actualRegen += f.rate;
+                changed = true;
+            } else {
+                // Топлива нет, проверяем снова через 5 секунд
+                b.nextFuelConsumeAt = now + 5000;
+                changed = true;
+            }
+        } else {
+            // Генератор всё ещё на топливе
+            actualRegen += f.rate;
+        }
+    }
+
     let energy = Math.min(s.energy, maxE);
     if (energy !== s.energy) changed = true;
     let lastEnergyAt = s.lastEnergyAt;
+
     if (energy < maxE) {
+        const regenMs = ENERGY_REGEN_MS / actualRegen;
         let guard = 0;
         while (now - lastEnergyAt >= regenMs && energy < maxE && guard < 500) {
             energy++;

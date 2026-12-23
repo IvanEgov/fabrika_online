@@ -1,3 +1,6 @@
+import { extraCost as getExtraCost } from '../buildingCosts';
+import { storedTotal } from '../storage';
+import { extraCostLabel } from '../buildingCosts';
 import Phaser from 'phaser';
 import type {
     Building, BuildingType, Coord, Dir, Drop, ItemType, ResourceType, ResourceNode, Robot, RobotKind,
@@ -449,7 +452,6 @@ export class IslandScene extends Phaser.Scene {
             if (!cfg || !isBuilt(b)) continue;
             const ready = this.towerCd.get(b.id) ?? 0;
             if (now < ready) continue;
-            const fc = footprint(b.type, b.x, b.y);
             const cx = b.x + (BUILDINGS[b.type].w - 1) / 2;
             const cy = b.y + (BUILDINGS[b.type].h - 1) / 2;
             let best: ResourceNode | null = null;
@@ -462,7 +464,7 @@ export class IslandScene extends Phaser.Scene {
             if (!best) continue;
             this.towerCd.set(b.id, now + cfg.ms / Math.max(0.2, speedMul));
             const sp = this.buildingSprites.get(b.id);
-            const from = sp ? { x: sp.cx, y: sp.cy } : toPixel(fc[0]);
+            const from = sp ? { x: sp.cx, y: sp.cy } : toPixel({ x: b.x, y: b.y });
             const to = toPixel(best);
             this.beam(from.x, from.y, to.x, to.y, ITEMS[best.type].color);
             const res = useGameStore.getState().hitNode(best.id, cfg.dmg);
@@ -1176,6 +1178,8 @@ export class IslandScene extends Phaser.Scene {
 
         if (bot.carrying) { this.botDeliver(bot); return; }
 
+        // Носильщик без груза: сначала забирает готовую продукцию из цехов,
+        // затем нужное сырьё со складов, затем россыпь на земле.
         const outBuildings = st.buildings.filter(
             (b) => isBuilt(b) && !isStorage(b.type) && !this.claimBld.has(b.id)
                 && (Object.keys(b.output) as ItemType[]).some((k) => (b.output[k] ?? 0) > 0),
@@ -1285,6 +1289,18 @@ export class IslandScene extends Phaser.Scene {
         return b ? footprint(b.type, b.x, b.y) : [];
     }
 
+    /**
+     * Доставка груза носильщиком. Жёсткий каскад приоритетов:
+     *
+     *  СЫРЬЁ (дерево, камень, железо, еда, вода, животные):
+     *    1. Здания-потребители, которым нужно это сырьё и есть место
+     *    2. Склады, если построены и принимают
+     *    3. Если некуда — ждём, не мусорим на землю
+     *
+     *  ПРОДУКЦИЯ (кирпич, слитки, микросхемы и т.д.):
+     *    1. Склады, если построены и есть место
+     *    2. Терминал (рынок) — только если складов нет вообще или они переполнены
+     */
     private botDeliver(bot: Bot): void {
         const st = useGameStore.getState();
         const load = bot.carrying;
@@ -1292,37 +1308,46 @@ export class IslandScene extends Phaser.Scene {
         const bon = computeBonuses(st.buildings, st.techs, st.skills, Date.now());
         const isRaw = (RESOURCES as Record<string, unknown>)[load.item] !== undefined;
 
+        // Склады, которые построены, не заняты другим носителем и готовы принять груз
+        const openStorages = st.buildings.filter(
+            (b) => isBuilt(b) && isStorage(b.type) && !this.claimBld.has(b.id)
+                && storeAccepts(slotsOf(b), load.item, bon.slotCap),
+        );
+        const storageExists = st.buildings.some((b) => isBuilt(b) && isStorage(b.type));
+
         const plan: DeliverTarget[] = [];
+
         if (isRaw) {
+            // Приоритет 1: здания-потребители, которым это сырьё нужно прямо сейчас
             for (const c of st.buildings) {
                 const r = RECIPES[c.type];
-                if (!isBuilt(c) || !r) continue;
-                if ((r.in[load.item] ?? 0) > 0 && (c.input[load.item] ?? 0) < BUFFER_CAP) plan.push({ kind: 'consumer', id: c.id });
+                if (!isBuilt(c) || !r || this.claimBld.has(c.id)) continue;
+                if ((r.in[load.item] ?? 0) > 0 && (c.input[load.item] ?? 0) < BUFFER_CAP) {
+                    plan.push({ kind: 'consumer', id: c.id });
+                }
+            }
+            // Приоритет 2: склады
+            for (const w of openStorages) plan.push({ kind: 'storage', id: w.id });
+            // Сырьё на рынок не несём — оно нужно цехам
+        } else {
+            // Приоритет 1: склады
+            for (const w of openStorages) plan.push({ kind: 'storage', id: w.id });
+            // Приоритет 2: рынок — строго последним, когда складов нет или они переполнены
+            if (!storageExists || openStorages.length === 0) {
+                plan.push({ kind: 'terminal' });
             }
         }
-        for (const w of st.buildings) {
-            if (isBuilt(w) && isStorage(w.type) && storeAccepts(slotsOf(w), load.item, bon.slotCap)) {
-                plan.push({ kind: 'storage', id: w.id });
-            }
-        }
-        if (!isRaw) plan.push({ kind: 'terminal' });
 
+        // Пытаемся доставить строго по порядку приоритетов
         for (const target of plan) {
             const cells = this.targetCells(st.buildings, target);
             if (this.around(cells, bot, () => this.botUnload(bot, target))) return;
         }
 
-        if (isRaw) {
-            const made = st.dropBack(load.item as ResourceType, load.n, bot.cell.x, bot.cell.y);
-            for (const d of made) this.addDropSprite(d);
-            this.floatText(bot.root.x, bot.root.y - 20, 'нет места — лежит', '#f6ad55', 10);
-            bot.carrying = null;
-            bot.carry.setText('');
-            this.release(bot);
-            this.botIdle(bot, 5000 + Math.random() * 2000);
-            return;
-        }
-        this.botUnload(bot, { kind: 'terminal' });
+        // Ничего не доступно — не мусорим, ждём пока освободится место
+        this.floatText(bot.root.x, bot.root.y - 20, 'нет места, жду…', '#f6ad55', 10);
+        this.release(bot);
+        this.botIdle(bot, 2500 + Math.random() * 1500);
     }
 
     private botUnload(bot: Bot, target: DeliverTarget): void {
@@ -1353,7 +1378,20 @@ export class IslandScene extends Phaser.Scene {
             type, cell.x, cell.y, this.blocked, this.playerCell, this.radius,
             price, st.level, st.belts, st.splitters, TERMINAL_CELL, st.techs,
         );
-        return base;
+        if (base) return base;
+
+        // Проверка доп.материалов
+        const need = getExtraCost(type);
+        if (need.frame || need.glue || need.tools) {
+            const stored = storedTotal(st.buildings);
+            const have = (it: ItemType) => (st.inventory[it] ?? 0) + (stored[it] ?? 0);
+            const missing: string[] = [];
+            if (have('frame') < need.frame) missing.push(need.frame + '🪜');
+            if (have('glue') < need.glue) missing.push(need.glue + '🩹');
+            if (have('tools') < need.tools) missing.push(need.tools + '🛠️');
+            if (missing.length) return 'нужны ' + missing.join(' ');
+        }
+        return null;
     }
 
     private tryPlace(type: BuildingType, cell: Coord): void {
@@ -1498,11 +1536,12 @@ export class IslandScene extends Phaser.Scene {
             this.ghost.lineStyle(1, ok ? 0x9ff5ec : 0xffb3b3, 0.3);
             this.ghost.strokeRect(cp.x - half + 2, cp.y - half + 2, TILE_SIZE - 4, TILE_SIZE - 4);
         }
-        this.setGhostLabel(
-            a.x + (w - TILE_SIZE) / 2, a.y - half - 6,
-            ok ? cfg.icon + ' ' + cfg.name + ' · ' + cfg.w + '×' + cfg.h : '⛔ ' + issue,
-            ok,
-        );
+        const extra = extraCostLabel(type);
+        const label = ok
+            ? cfg.icon + ' ' + cfg.name + ' · ' + cfg.w + '×' + cfg.h + (extra ? ' · ' + extra : '')
+            : '⛔ ' + issue;
+        this.setGhostLabel(a.x + (w - TILE_SIZE) / 2, a.y - half - 6, label, ok);
+
     }
 
     private addBuildingSprite(b: Building): void {

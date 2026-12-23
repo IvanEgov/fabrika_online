@@ -1,3 +1,5 @@
+import { storedTotal } from '../game/storage';
+import { extraCost, extraCostLabel } from '../game/buildingCosts';
 import { useState } from 'react';
 import { useGameStore } from '../state/store';
 import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, SLOT_CAP } from '../game/config';
@@ -7,7 +9,7 @@ import { techEffects, buildingTech, TECH_BY_ID } from '../game/techs';
 import { BUILDING_CATEGORIES, BUILDING_CATEGORY_MAP, type BuildingCategory } from '../game/buildingCategories';
 import { DIR_ARROW } from '../game/grid';
 import { unlockAudio, sfx } from '../game/sound';
-import type { BuildingType, RobotKind } from '../game/types';
+import type { BuildingType, ItemType, RobotKind } from '../game/types';
 
 export function BuildPanel() {
     const money = useGameStore((s) => s.money);
@@ -23,7 +25,7 @@ export function BuildPanel() {
     const robots = useGameStore((s) => s.robots);
     const buyRobot = useGameStore((s) => s.buyRobot);
     const setTechOpen = useGameStore((s) => s.setTechOpen);
-
+    const inventory = useGameStore((s) => s.inventory);
     const [activeCat, setActiveCat] = useState<BuildingCategory>('production');
     const [expanded, setExpanded] = useState(true);
 
@@ -98,6 +100,36 @@ export function BuildPanel() {
                                     <div className="build-meta">
                                         {locked ? lockText : store ? slotCount(t) + '×' + SLOT_CAP + ' · 💰' + cfg.price : cfg.w + '×' + cfg.h + ' · 💰' + cfg.price}
                                     </div>
+                                    {!locked && (() => {
+                                        const ec = extraCost(t);
+                                        if (!ec.frame && !ec.glue && !ec.tools) return null;
+
+                                        const stored = storedTotal(buildings);
+                                        const have = (it: ItemType) => (inventory[it] ?? 0) + (stored[it] ?? 0);
+
+                                        const parts: React.ReactNode[] = [];
+                                        if (ec.frame) parts.push(
+                                            <span key="f" style={{ color: have('frame') >= ec.frame ? '#7ef0b2' : '#ff8a8a' }}>
+                                                {ec.frame}🪜
+                                            </span>,
+                                        );
+                                        if (ec.glue) parts.push(
+                                            <span key="g" style={{ color: have('glue') >= ec.glue ? '#7ef0b2' : '#ff8a8a' }}>
+                                                {ec.glue}🩹
+                                            </span>,
+                                        );
+                                        if (ec.tools) parts.push(
+                                            <span key="t" style={{ color: have('tools') >= ec.tools ? '#7ef0b2' : '#ff8a8a' }}>
+                                                {ec.tools}🛠️
+                                            </span>,
+                                        );
+
+                                        return (
+                                            <div className="build-meta" style={{ display: 'flex', gap: 6, justifyContent: 'center', marginTop: 2 }}>
+                                                {parts}
+                                            </div>
+                                        );
+                                    })()}
                                 </button>
                             );
                         })}
