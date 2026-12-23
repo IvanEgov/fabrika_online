@@ -1,19 +1,19 @@
-﻿export type ResourceType = 'wood' | 'stone' | 'iron' | 'food' | 'water' | 'animal';
+export type ResourceType = 'wood' | 'stone' | 'iron' | 'food' | 'water' | 'animal';
 
 export type ProductType =
-    | 'plank' | 'brick' | 'glass' | 'ingot' | 'oil' | 'plastic'
-    | 'steel' | 'tools' | 'circuit' | 'chip' | 'car' | 'plane' | 'nanite'
-    | 'acid' | 'glue' | 'frame' | 'fertilizer' | 'coal' | 'uranium' | 'ammo';
+    | 'coal' | 'oil' | 'uranium'
+    | 'plank' | 'brick' | 'acid' | 'glass' | 'glue' | 'frame'
+    | 'ingot' | 'steel' | 'tools' | 'plastic'
+    | 'circuit' | 'chip' | 'nanite' | 'car' | 'plane' | 'ammo';
 
-export type BoostType = 'boost_speed' | 'boost_yield' | 'boost_eff';
+export type BoostType = 'boost_speed' | 'boost_yield' | 'boost_eff' | 'fertilizer';
 export type ItemType = ResourceType | ProductType | BoostType;
 
 export type BuildingType =
-    | 'farm' | 'well' | 'quarry' | 'mine' | 'oil_rig'
-    | 'furnace' | 'sawmill' | 'bakery' | 'smelter' | 'glassworks' | 'workshop' | 'lab' | 'megafurnace'
-    | 'chemical_plant' | 'steel_mill' | 'electronics_factory' | 'car_factory' | 'nanotech_lab' | 'plane_factory'
-    | 'forester' | 'ranch' | 'compost' | 'glue_factory' | 'frame_shop'
-    | 'coal_mine' | 'uranium_mine' | 'charcoal_kiln' | 'arsenal'
+    | 'forester' | 'farm' | 'well' | 'quarry' | 'coal_mine' | 'mine' | 'uranium_mine' | 'oil_rig' | 'ranch'
+    | 'compost' | 'furnace' | 'sawmill' | 'charcoal_kiln' | 'bakery' | 'smelter' | 'glassworks'
+    | 'frame_shop' | 'workshop' | 'lab' | 'glue_factory' | 'megafurnace' | 'chemical_plant'
+    | 'steel_mill' | 'arsenal' | 'electronics_factory' | 'car_factory' | 'nanotech_lab' | 'plane_factory'
     | 'store1' | 'silo' | 'warehouse' | 'tank_farm' | 'bunker' | 'store9' | 'mega_warehouse'
     | 'windmill' | 'water_wheel' | 'steam_engine' | 'generator' | 'solar_panel' | 'shield_generator'
     | 'nuclear_plant' | 'fusion_reactor'
@@ -103,7 +103,8 @@ export interface Building {
     output: Partial<Record<ItemType, number>>;
     boosts: (BoostType | null)[];
     slots?: StoreSlot[];
-    extraSpent?: Partial<Record<'frame' | 'glue' | 'tools', number>>;  // ← ДОБАВИТЬ
+    extraSpent?: Partial<Record<'frame' | 'glue' | 'tools', number>>;
+    nextFuelConsumeAt?: number | null;
 }
 
 export interface Recipe {
@@ -139,21 +140,4 @@ export interface Quest {
     target: number;
     money: number;
     xp: number;
-}
-
-export interface Building {
-    id: string;
-    type: BuildingType;
-    x: number;
-    y: number;
-    startedAt: number;
-    buildMs: number;
-    builtNotified: boolean;
-    cycleStartedAt: number | null;
-    input: Partial<Record<ItemType, number>>;
-    output: Partial<Record<ItemType, number>>;
-    boosts: (BoostType | null)[];
-    slots?: StoreSlot[];
-    extraSpent?: Partial<Record<'frame' | 'glue' | 'tools', number>>;
-    nextFuelConsumeAt: number | null; // <-- ДОБАВИТЬ ЭТО
 }

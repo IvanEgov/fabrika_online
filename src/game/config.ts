@@ -1,6 +1,6 @@
 import type { ItemType, ResourceType, BoostType, BuildingType, Recipe, Quest, RobotKind, SkillKey } from './types';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 
 export const TILE_SIZE = 20;
 export const MAP_RADIUS = 32;
@@ -16,7 +16,7 @@ export const PICK_RADIUS = 0.75;
 export const ENERGY_REGEN_MS = 45000;
 export const BASE_MAX_ENERGY = 10;
 export const ENERGY_PACK = { amount: 5, price: 60 };
-export const MARKET_SPREAD = 1.15;
+export const MARKET_SPREAD = 2;
 export const BUFFER_CAP = 12;
 export const SLOT_CAP = 100;
 
@@ -150,8 +150,8 @@ export const ITEMS: Record<ItemType, { name: string; icon: string; color: number
     water: { name: 'Вода', icon: '💧', color: 0x4169e1, basePrice: 1 },
     animal: { name: 'Животное', icon: '🐇', color: 0xdeb887, basePrice: 1 },
     coal: { name: 'Уголь', icon: '⚫', color: 0x2d2d2d, basePrice: 1 },
-    uranium: { name: 'Уран', icon: '☢️', color: 0x48bb78, basePrice: 3 },
     oil: { name: 'Нефть', icon: '🛢️', color: 0x3d4450, basePrice: 1 },
+    uranium: { name: 'Уран', icon: '☢️', color: 0x48bb78, basePrice: 3 },
     plank: { name: 'Доски', icon: '🟫', color: 0xb07d47, basePrice: 9 },
     brick: { name: 'Кирпич', icon: '🧱', color: 0xd69e2e, basePrice: 10 },
     acid: { name: 'Кислота', icon: '⚗️', color: 0x9f7aea, basePrice: 14 },
@@ -159,16 +159,16 @@ export const ITEMS: Record<ItemType, { name: string; icon: string; color: number
     fertilizer: { name: 'Удобрение', icon: '🌿', color: 0x68d391, basePrice: 13 },
     glue: { name: 'Клей', icon: '🩹', color: 0xf6ad55, basePrice: 55 },
     frame: { name: 'Каркас', icon: '🔲', color: 0xa0aec0, basePrice: 35 },
-    plastic: { name: 'Пластик', icon: '🧴', color: 0x4fd1c5, basePrice: 18 },
     ingot: { name: 'Слиток', icon: '🔩', color: 0xa0aec0, basePrice: 16 },
     steel: { name: 'Сталь', icon: '🏗️', color: 0xb8c4d0, basePrice: 40 },
     tools: { name: 'Инструменты', icon: '🛠️', color: 0x63b3ed, basePrice: 90 },
+    plastic: { name: 'Пластик', icon: '🧴', color: 0x4fd1c5, basePrice: 18 },
     circuit: { name: 'Микросхемы', icon: '💠', color: 0xb794f4, basePrice: 70 },
-    chip: { name: 'Процессоры', icon: '💾', color: 0x7f9cf5, basePrice: 450 },
-    nanite: { name: 'Наниты', icon: '🔮', color: 0xff5ea8, basePrice: 1800 },
-    car: { name: 'Автомобиль', icon: '🚗', color: 0xe53e3e, basePrice: 1500 },
-    plane: { name: 'Самолёт', icon: '✈️', color: 0x4299e1, basePrice: 4000 },
-    ammo: { name: 'Патроны', icon: '🎯', color: 0xff8a8a, basePrice: 55 },
+    chip: { name: 'Процессоры', icon: '💾', color: 0x7f9cf5, basePrice: 260 },
+    nanite: { name: 'Наниты', icon: '🔮', color: 0xff5ea8, basePrice: 900 },
+    car: { name: 'Автомобиль', icon: '🚗', color: 0xe53e3e, basePrice: 1200 },
+    plane: { name: 'Самолёт', icon: '✈️', color: 0x4299e1, basePrice: 3200 },
+    ammo: { name: 'Патроны', icon: '🎯', color: 0xff8a8a, basePrice: 8 },
     boost_speed: { name: 'Ускоритель', icon: '⚡', color: 0xffd700, basePrice: 220 },
     boost_yield: { name: 'Усилитель', icon: '💎', color: 0xff5ea8, basePrice: 320 },
     boost_eff: { name: 'Эконом-ядро', icon: '🔋', color: 0x7ef0b2, basePrice: 260 },
@@ -176,11 +176,10 @@ export const ITEMS: Record<ItemType, { name: string; icon: string; color: number
 
 export const RESOURCE_TYPES: ResourceType[] = ['wood', 'stone', 'iron', 'food', 'water', 'animal'];
 export const PRODUCT_TYPES: ItemType[] = [
-    'plank', 'brick', 'acid', 'glass', 'fertilizer', 'glue', 'frame',
-    'coal', 'uranium', 'oil', 'plastic', 'ingot', 'steel', 'tools', 'circuit',
-    'chip', 'nanite', 'car', 'plane', 'ammo',
+    'coal', 'oil', 'uranium', 'plank', 'brick', 'acid', 'glass', 'fertilizer', 'glue', 'frame',
+    'ingot', 'steel', 'tools', 'plastic', 'circuit', 'chip', 'nanite', 'car', 'plane', 'ammo',
 ];
-export const BOOST_TYPES: BoostType[] = ['boost_speed', 'boost_yield', 'boost_eff'];
+export const BOOST_TYPES: BoostType[] = ['boost_speed', 'boost_yield', 'boost_eff', 'fertilizer'];
 export const TRADE_ITEMS: ItemType[] = [...RESOURCE_TYPES, ...PRODUCT_TYPES, ...BOOST_TYPES];
 export const ALL_ITEMS = Object.keys(ITEMS) as ItemType[];
 
@@ -188,6 +187,7 @@ export const BOOSTS: Record<BoostType, { desc: string }> = {
     boost_speed: { desc: 'Скорость производства ×1.5' },
     boost_yield: { desc: '+1 к выходу за цикл' },
     boost_eff: { desc: '−1 энергии за цикл' },
+    fertilizer: { desc: 'Рост ×1.5 и +1 к выходу — для Лесничего и Фермы' },
 };
 
 export const RESOURCES: Record<ResourceType, { hp: number; drops: number; weight: number }> = {
@@ -218,10 +218,10 @@ export const BUILDINGS: Record<BuildingType, { name: string; icon: string; w: nu
     glassworks: { name: 'Стекольня', icon: '🔷', w: 3, h: 3, price: 450, buildMs: 40000, color: 0x2c7a7b },
     frame_shop: { name: 'Каркасная', icon: '🔲', w: 3, h: 3, price: 520, buildMs: 48000, color: 0xa0aec0 },
     workshop: { name: 'Мастерская', icon: '🛠️', w: 4, h: 4, price: 500, buildMs: 90000, color: 0x2b6cb0 },
-    lab: { name: 'Лаборатория', icon: '⚗️', w: 3, h: 3, price: 800, buildMs: 60000, color: 0x553c9a },
-    megafurnace: { name: 'Мега-печь', icon: '🏭', w: 3, h: 3, price: 1200, buildMs: 120000, color: 0x9b2c2c },
+    lab: { name: 'Лаборатория', icon: '🧪', w: 3, h: 3, price: 800, buildMs: 60000, color: 0x553c9a },
     glue_factory: { name: 'Клееварня', icon: '🩹', w: 3, h: 3, price: 1400, buildMs: 110000, color: 0xf6ad55 },
-    chemical_plant: { name: 'Химзавод', icon: '🧪', w: 4, h: 4, price: 2400, buildMs: 160000, color: 0x38b2ac },
+    megafurnace: { name: 'Мега-печь', icon: '🏭', w: 3, h: 3, price: 1200, buildMs: 120000, color: 0x9b2c2c },
+    chemical_plant: { name: 'Химзавод', icon: '🧴', w: 4, h: 4, price: 2400, buildMs: 160000, color: 0x38b2ac },
     steel_mill: { name: 'Сталелитейный', icon: '🏗️', w: 5, h: 5, price: 3000, buildMs: 200000, color: 0xa0aec0 },
     arsenal: { name: 'Арсенал', icon: '🎯', w: 3, h: 3, price: 1800, buildMs: 130000, color: 0xff8a8a },
     electronics_factory: { name: 'Электроника', icon: '💾', w: 4, h: 4, price: 3800, buildMs: 240000, color: 0x63b3ed },

@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useUIStore } from '../state/uiStore';
 import { CHANGELOG, KIND_META } from '../game/changelog';
 import type { ChangeKind } from '../game/changelog';

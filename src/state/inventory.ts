@@ -1,7 +1,7 @@
 import { useGameStore } from './store';
 import type { ItemType } from '../game/types';
 
-/** Сколько единиц товара есть в рюкзаке и на всех складах. */
+/** РЎРєРѕР»СЊРєРѕ РµРґРёРЅРёС† С‚РѕРІР°СЂР° РµСЃС‚СЊ РІ СЂСЋРєР·Р°РєРµ Рё РЅР° РІСЃРµС… СЃРєР»Р°РґР°С…. */
 export function countItem(item: ItemType): number {
     const s = useGameStore.getState();
     let n = s.inventory[item] ?? 0;
@@ -12,7 +12,7 @@ export function countItem(item: ItemType): number {
     return n;
 }
 
-/** Списывает товар: сначала рюкзак, затем склады. Возвращает false, если не хватило. */
+/** РЎРїРёСЃС‹РІР°РµС‚ С‚РѕРІР°СЂ: СЃРЅР°С‡Р°Р»Р° СЂСЋРєР·Р°Рє, Р·Р°С‚РµРј СЃРєР»Р°РґС‹. Р’РѕР·РІСЂР°С‰Р°РµС‚ false, РµСЃР»Рё РЅРµ С…РІР°С‚РёР»Рѕ. */
 export function consumeItem(item: ItemType, n: number): boolean {
     if (n <= 0) return true;
     const s = useGameStore.getState();

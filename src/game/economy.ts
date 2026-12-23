@@ -1,13 +1,17 @@
-import type { Belt, Building, Drop, ItemType, Quest, Recipe, ResourceNode, Splitter, Stats, Coord, RobotKind, TechId, Skills } from './types';
-import { ITEMS, RECIPES, ENERGY_REGEN_MS, ROBOTS, BUFFER_CAP, NODE_SPAWN_MS, BELT } from './config';
+import type {
+    Belt, Building, Drop, ItemType, Quest, Recipe, ResourceNode, Splitter, Stats, Coord, RobotKind, TechId, Skills,
+} from './types';
+import {
+    ITEMS, RECIPES, ENERGY_REGEN_MS, BASE_MAX_ENERGY, ROBOTS, BUFFER_CAP, NODE_SPAWN_MS, BELT,
+    RENEWABLE_GENERATORS, FUEL_GENERATORS,
+} from './config';
 import { spawnNode } from './world';
-import { footprint } from './buildings';
+import { footprint, isBuilt } from './buildings';
 import { isStorage, storageEnergy, storeAccepts, slotsOf, storedTotal } from './storage';
 import { networkStep } from './flowNetwork';
 import type { FlowWork } from './flowNetwork';
 import { computeBonuses, familySpeed } from './bonuses';
-import { RENEWABLE_GENERATORS, FUEL_GENERATORS, BASE_MAX_ENERGY } from './config';
-import { isBuilt } from '../game/buildings';
+
 export interface EconomyState {
     money: number;
     inventory: Record<ItemType, number>;
@@ -55,11 +59,20 @@ export function rushCost(b: Building, now: number): number {
     return Math.max(10, Math.ceil(Math.max(0, b.startedAt + b.buildMs - now) / 1000) * 2);
 }
 export function maxEnergy(buildings: Building[], now: number, bonus = 0): number {
-    let m = 10 + bonus;
-    for (const b of buildings) if (isStorage(b.type) && now >= b.startedAt + b.buildMs) m += storageEnergy(b.type);
+    let m = BASE_MAX_ENERGY + bonus;
+    for (const b of buildings) {
+        if (!isBuilt(b)) continue;
+        if (isStorage(b.type)) m += storageEnergy(b.type);
+        const r = RENEWABLE_GENERATORS[b.type];
+        if (r) m += r.cap;
+        const f = FUEL_GENERATORS[b.type];
+        if (f) m += f.cap;
+    }
     return m;
 }
-export function unitPrice(mult: number, item: ItemType): number { return Math.max(1, Math.round(ITEMS[item].basePrice * mult)); }
+export function unitPrice(mult: number, item: ItemType): number {
+    return Math.max(1, Math.round(ITEMS[item].basePrice * mult));
+}
 export function buyUnitPrice(mult: number, item: ItemType, spread: number): number {
     return Math.max(1, Math.round(ITEMS[item].basePrice * mult * spread));
 }
@@ -69,8 +82,12 @@ export function has(buf: Partial<Record<ItemType, number>>, need: Partial<Record
     for (const k of Object.keys(need) as ItemType[]) if ((buf[k] ?? 0) < (need[k] ?? 0)) return false;
     return true;
 }
-export function speedOf(b: Building): number { return b.boosts.includes('boost_speed') ? 1.5 : 1; }
-export function yieldBonus(b: Building): number { return b.boosts.filter((x) => x === 'boost_yield').length; }
+export function speedOf(b: Building): number {
+    return b.boosts.includes('boost_speed') || b.boosts.includes('fertilizer') ? 1.5 : 1;
+}
+export function yieldBonus(b: Building): number {
+    return b.boosts.filter((x) => x === 'boost_yield' || x === 'fertilizer').length;
+}
 export function energyCost(b: Building, r: Recipe, mul = 1): number {
     const base = Math.max(0, r.energy - b.boosts.filter((x) => x === 'boost_eff').length);
     return Math.ceil(base * mul);
@@ -83,7 +100,7 @@ export function recipeText(r: Recipe): string {
     const fmt = (o: Partial<Record<ItemType, number>>) =>
         (Object.keys(o) as ItemType[]).map((k) => o[k] + ITEMS[k].icon).join(' + ');
     const src = Object.keys(r.in).length === 0 ? 'из земли' : fmt(r.in);
-    return src + ' → ' + fmt(r.out) + ' · ' + Math.round(r.ms / 1000) + 'с' + (r.energy > 0 ? ' · ⚡' + r.energy : '');
+    return src + ' → ' + fmt(r.out) + ' · ' + Math.round(r.ms / 1000) + 'с' + (r.energy > 0 ? ' · 🔋' + r.energy : '');
 }
 export function buildingAtCell(buildings: Building[], c: Coord): Building | null {
     for (const b of buildings) {
@@ -150,65 +167,50 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         }
     }
 
-    // --- НОВАЯ ЛОГИКА ЭНЕРГИИ С ТОПЛИВОМ ---
-    let actualRegen = 1.0;
-    let maxE = BASE_MAX_ENERGY;
+    let actualRegen = 1;
+    let maxE = BASE_MAX_ENERGY + bon.energyCap - 10;
 
-    // 1. Возобновляемые источники работают всегда
     for (const b of buildings) {
+        if (!isBuilt(b)) continue;
         const r = RENEWABLE_GENERATORS[b.type];
-        if (r && isBuilt(b)) {
-            actualRegen += r.rate;
-            maxE += r.cap;
-        }
+        if (r) actualRegen += r.rate;
     }
+    actualRegen *= bon.regen / Math.max(0.01, 1 + sumGenRate(buildings));
 
-    // 2. Топливные генераторы
     for (const b of buildings) {
         const f = FUEL_GENERATORS[b.type];
         if (!f || !isBuilt(b)) continue;
-
-        maxE += f.cap;
-
-        if (now >= (b.nextFuelConsumeAt ?? 0)) {
+        const nextAt = b.nextFuelConsumeAt ?? 0;
+        if (now >= nextAt) {
             const stored = storedTotal(buildings);
             const available = (inventory[f.fuel] ?? 0) + (stored[f.fuel] ?? 0);
-
             if (available >= f.amount) {
                 let need = f.amount;
-
-                // Списание с инвентаря
                 const fromInv = Math.min(inventory[f.fuel] ?? 0, need);
                 inventory[f.fuel] = (inventory[f.fuel] ?? 0) - fromInv;
                 need -= fromInv;
-
-                // Списание со складов
                 if (need > 0) {
                     for (const bld of buildings) {
                         if (need <= 0) break;
                         if (!bld.slots) continue;
                         for (const sl of bld.slots) {
                             if (need <= 0) break;
-                            if (sl.item === f.fuel && sl.n > 0) {
-                                const take = Math.min(sl.n, need);
-                                sl.n -= take;
-                                if (sl.n === 0) sl.item = null;
-                                need -= take;
-                            }
+                            if (sl.item !== f.fuel || sl.n <= 0) continue;
+                            const take = Math.min(sl.n, need);
+                            sl.n -= take;
+                            need -= take;
+                            if (sl.n === 0) sl.item = null;
                         }
                     }
                 }
-
                 b.nextFuelConsumeAt = now + f.intervalMs;
                 actualRegen += f.rate;
                 changed = true;
             } else {
-                // Топлива нет, проверяем снова через 5 секунд
                 b.nextFuelConsumeAt = now + 5000;
                 changed = true;
             }
         } else {
-            // Генератор всё ещё на топливе
             actualRegen += f.rate;
         }
     }
@@ -216,9 +218,8 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
     let energy = Math.min(s.energy, maxE);
     if (energy !== s.energy) changed = true;
     let lastEnergyAt = s.lastEnergyAt;
-
     if (energy < maxE) {
-        const regenMs = ENERGY_REGEN_MS / actualRegen;
+        const regenMs = ENERGY_REGEN_MS / Math.max(0.05, actualRegen);
         let guard = 0;
         while (now - lastEnergyAt >= regenMs && energy < maxE && guard < 500) {
             energy++;
@@ -226,6 +227,9 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
             changed = true;
             guard++;
         }
+    } else if (now - lastEnergyAt >= ENERGY_REGEN_MS) {
+        lastEnergyAt = now;
+        changed = true;
     }
 
     let xp = s.xp;
@@ -357,4 +361,16 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         },
         events,
     };
+}
+
+function sumGenRate(buildings: Building[]): number {
+    let r = 0;
+    for (const b of buildings) {
+        if (!isBuilt(b)) continue;
+        const a = RENEWABLE_GENERATORS[b.type];
+        if (a) r += a.rate;
+        const f = FUEL_GENERATORS[b.type];
+        if (f) r += f.rate;
+    }
+    return r;
 }

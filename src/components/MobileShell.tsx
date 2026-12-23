@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useGameStore } from '../state/store';
 import { useAuthStore } from '../state/authStore';
 import { useUIStore } from '../state/uiStore';
@@ -52,6 +52,7 @@ export function MobileShell() {
     const setQuestOpen = useUIStore((s) => s.setQuestOpen);
     const setShopOpen = useUIStore((s) => s.setShopOpen);
     const setChangelogOpen = useUIStore((s) => s.setChangelogOpen);
+    const setAuditOpen = useUIStore((s) => s.setAuditOpen);
 
     const money = useGameStore((s) => s.money);
     const energy = useGameStore((s) => s.energy);
@@ -73,7 +74,6 @@ export function MobileShell() {
     const questIndex = useGameStore((s) => s.questIndex);
     const stats = useGameStore((s) => s.stats);
     const research = useGameStore((s) => s.research);
-    const inventory = useGameStore((s) => s.inventory);
     const cloudBusy = useGameStore((s) => s.cloudBusy);
     const cloudMsg = useGameStore((s) => s.cloudMsg);
 
@@ -118,10 +118,7 @@ export function MobileShell() {
         return () => clearInterval(id);
     }, [mobile]);
 
-    const bon = useMemo(
-        () => computeBonuses(buildings, techs, skills, now),
-        [buildings, techs, skills, now],
-    );
+    const bon = useMemo(() => computeBonuses(buildings, techs, skills, now), [buildings, techs, skills, now]);
 
     const quest = questIndex < QUESTS.length ? QUESTS[questIndex] : null;
     const questCur = quest
@@ -370,8 +367,7 @@ export function MobileShell() {
                                 const count = buildings.filter((b) => b.type === t).length;
                                 const ec = extraCost(t);
                                 const have = (it: ItemType) => countItem(it);
-                                const shortMat =
-                                    have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
+                                const shortMat = have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
                                 const meta = locked
                                     ? techLocked && needTech ? '🔬 ' + TECH_BY_ID[needTech].name : 'ур. ' + cfg.unlockLevel
                                     : isStorage(t)
@@ -417,19 +413,14 @@ export function MobileShell() {
                                         <div className="m-row-body">
                                             <div className="m-row-title">{i + 1}. {q.title}</div>
                                             <div className="m-row-sub">{q.hint}</div>
-                                            {current && (
-                                                <div className="m-mini quest"><i className="q" style={{ width: (cur / q.target) * 100 + '%' }} /></div>
-                                            )}
+                                            {current && <div className="m-mini quest"><i className="q" style={{ width: (cur / q.target) * 100 + '%' }} /></div>}
                                         </div>
                                         <div className="m-row-right">
                                             {current ? (
                                                 <>
                                                     <b>{cur}/{q.target}</b>
-                                                    <button
-                                                        className="m-mini-btn"
-                                                        disabled={cur < q.target}
-                                                        onClick={() => { unlockAudio(); if (claimQuest()) sfx.quest(); else sfx.error(); }}
-                                                    >
+                                                    <button className="m-mini-btn" disabled={cur < q.target}
+                                                        onClick={() => { unlockAudio(); if (claimQuest()) sfx.quest(); else sfx.error(); }}>
                                                         🎁 {q.money}
                                                     </button>
                                                 </>
@@ -458,11 +449,8 @@ export function MobileShell() {
                                     <div className="m-row-sub">Больше земли — больше узлов и места под цеха</div>
                                 </div>
                                 <div className="m-row-right">
-                                    <button
-                                        className="m-mini-btn"
-                                        disabled={!canGrow || money < growCost}
-                                        onClick={() => { unlockAudio(); if (expandIsland()) sfx.level(); else sfx.error(); }}
-                                    >
+                                    <button className="m-mini-btn" disabled={!canGrow || money < growCost}
+                                        onClick={() => { unlockAudio(); if (expandIsland()) sfx.level(); else sfx.error(); }}>
                                         {canGrow ? '+6 · ' + fmt(growCost) + '💰' : 'МАКС'}
                                     </button>
                                 </div>
@@ -484,13 +472,22 @@ export function MobileShell() {
                                 <div className="m-row-body">
                                     <div className="m-row-title">Боезапас башен</div>
                                     <div className="m-row-sub">
-                                        {towerCount > 0
-                                            ? 'Башен ' + towerCount + ' · расход 1 🎯 за выстрел'
-                                            : 'Башни не построены. Арсенал: сталь + уголь → 8 🎯'}
+                                        {towerCount > 0 ? 'Башен ' + towerCount + ' · расход 1 🎯 за выстрел' : 'Башни не построены. Арсенал: сталь + уголь → 8 🎯'}
                                     </div>
                                 </div>
                                 <div className="m-row-right">
                                     <b style={{ color: ammoStock > 0 ? '#7ef0b2' : '#ff8a8a' }}>{ammoStock} 🎯</b>
+                                </div>
+                            </div>
+
+                            <div className="m-row">
+                                <span className="m-row-ico">🧪</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Аудит экономики и науки</div>
+                                    <div className="m-row-sub">Цепочки, маржа, достижимость и чистота сейва</div>
+                                </div>
+                                <div className="m-row-right">
+                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setAuditOpen(true); sfx.open(); }}>Открыть</button>
                                 </div>
                             </div>
 
@@ -501,9 +498,7 @@ export function MobileShell() {
                                     <div className="m-row-sub">Что нового и какие изменения были внесены</div>
                                 </div>
                                 <div className="m-row-right">
-                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setChangelogOpen(true); sfx.open(); }}>
-                                        Открыть
-                                    </button>
+                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setChangelogOpen(true); sfx.open(); }}>Открыть</button>
                                 </div>
                             </div>
 
@@ -512,9 +507,7 @@ export function MobileShell() {
                                 <div className="m-row-body">
                                     <div className="m-row-title">{user ? (user.email ?? 'Аккаунт') : 'Вход в аккаунт'}</div>
                                     <div className="m-row-sub">
-                                        {user
-                                            ? cloudMsg || (cloudSync ? 'Автосохранение включено' : 'Автосохранение выключено')
-                                            : 'Облачные сохранения и вход через Google'}
+                                        {user ? cloudMsg || (cloudSync ? 'Автосохранение включено' : 'Автосохранение выключено') : 'Облачные сохранения и вход через Google'}
                                     </div>
                                 </div>
                                 <div className="m-row-right">
@@ -537,9 +530,7 @@ export function MobileShell() {
                                         <div className="m-row-sub">Сохранить сейчас или загрузить последнее</div>
                                     </div>
                                     <div className="m-row-right">
-                                        <button className="m-mini-btn" disabled={cloudBusy} onClick={() => { unlockAudio(); void cloudSave(user.uid); }}>
-                                            {cloudBusy ? '⏳' : '⬆'}
-                                        </button>
+                                        <button className="m-mini-btn" disabled={cloudBusy} onClick={() => { unlockAudio(); void cloudSave(user.uid); }}>{cloudBusy ? '⏳' : '⬆'}</button>
                                         <button className="m-mini-btn" disabled={cloudBusy} onClick={() => { unlockAudio(); void cloudLoad(user.uid); }}>⬇</button>
                                     </div>
                                 </div>
@@ -601,10 +592,8 @@ export function MobileShell() {
                                     <div className="m-row-sub">Сбросит весь текущий остров</div>
                                 </div>
                                 <div className="m-row-right">
-                                    <button
-                                        className="m-mini-btn danger"
-                                        onClick={() => { unlockAudio(); if (window.confirm('Сбросить весь прогресс и начать заново?')) reset(); }}
-                                    >
+                                    <button className="m-mini-btn danger"
+                                        onClick={() => { unlockAudio(); if (window.confirm('Сбросить весь прогресс и начать заново?')) reset(); }}>
                                         Сброс
                                     </button>
                                 </div>
