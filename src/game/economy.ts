@@ -1,4 +1,4 @@
-﻿import type { Belt, Building, Drop, ItemType, Quest, Recipe, ResourceNode, Splitter, Stats, Coord, RobotKind, TechId, Skills } from './types';
+import type { Belt, Building, Drop, ItemType, Quest, Recipe, ResourceNode, Splitter, Stats, Coord, RobotKind, TechId, Skills } from './types';
 import { ITEMS, RECIPES, ENERGY_REGEN_MS, ROBOTS, BUFFER_CAP, NODE_SPAWN_MS, BELT } from './config';
 import { spawnNode } from './world';
 import { footprint } from './buildings';

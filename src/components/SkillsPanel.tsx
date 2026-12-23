@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/store';
 import { SKILL_MAX, RESPEC_COST } from '../game/config';
 import { SKILLS, SKILL_CATEGORIES, type SkillCategory } from '../game/skillCategories';

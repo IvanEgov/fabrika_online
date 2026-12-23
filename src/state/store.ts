@@ -793,10 +793,10 @@ export const useGameStore = create<GameState>()(
                 try {
                     const { saveGame } = await import('../services/storage');
                     await saveGame(userId, 'main');
-                    set({ cloudBusy: false, cloudMsg: 'Сохранено в облако' });
+                    set({ cloudBusy: false, cloudMsg: 'РЎРѕС…СЂР°РЅРµРЅРѕ РІ РѕР±Р»Р°РєРѕ' });
                     return true;
                 } catch (e: unknown) {
-                    set({ cloudBusy: false, cloudMsg: 'Ошибка: ' + (e instanceof Error ? e.message : String(e)) });
+                    set({ cloudBusy: false, cloudMsg: 'РћС€РёР±РєР°: ' + (e instanceof Error ? e.message : String(e)) });
                     return false;
                 }
             },
@@ -806,10 +806,10 @@ export const useGameStore = create<GameState>()(
                 try {
                     const { loadGame } = await import('../services/storage');
                     const ok = await loadGame(userId, 'main');
-                    set({ cloudBusy: false, cloudMsg: ok ? 'Загружено из облака' : 'Облачный сейв не найден' });
+                    set({ cloudBusy: false, cloudMsg: ok ? 'Р—Р°РіСЂСѓР¶РµРЅРѕ РёР· РѕР±Р»Р°РєР°' : 'РћР±Р»Р°С‡РЅС‹Р№ СЃРµР№РІ РЅРµ РЅР°Р№РґРµРЅ' });
                     return ok;
                 } catch (e: unknown) {
-                    set({ cloudBusy: false, cloudMsg: 'Ошибка: ' + (e instanceof Error ? e.message : String(e)) });
+                    set({ cloudBusy: false, cloudMsg: 'РћС€РёР±РєР°: ' + (e instanceof Error ? e.message : String(e)) });
                     return false;
                 }
             },

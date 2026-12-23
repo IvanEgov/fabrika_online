@@ -1,4 +1,4 @@
-﻿import type { BuildingType, ItemType, Tech, TechId } from './types';
+import type { BuildingType, ItemType, Tech, TechId } from './types';
 import { MARKET_SPREAD, BELT } from './config';
 
 export const TECHS: Tech[] = [

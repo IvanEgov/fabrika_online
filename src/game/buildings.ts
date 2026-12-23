@@ -1,4 +1,4 @@
-﻿import type { Belt, Building, BuildingType, Coord, Splitter, TechId } from './types';
+import type { Belt, Building, BuildingType, Coord, Splitter, TechId } from './types';
 import { BUILDINGS } from './config';
 import { isOnIsland, key } from './grid';
 import { buildingTech, TECH_BY_ID } from './techs';

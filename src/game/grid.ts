@@ -1,4 +1,4 @@
-﻿import type { Coord, Dir, Turn } from './types';
+import type { Coord, Dir, Turn } from './types';
 import { TILE_SIZE } from './config';
 
 export function isOnIsland(x: number, y: number, radius: number): boolean {

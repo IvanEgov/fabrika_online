@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { useGameStore } from '../state/store';
 import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, SLOT_CAP } from '../game/config';
 import { recipeText, robotPrice } from '../game/economy';

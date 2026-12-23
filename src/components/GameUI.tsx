@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/store';
 import { useAuthStore } from '../state/authStore';
 import { saveGame } from '../services/storage';

@@ -1,4 +1,4 @@
-﻿import Phaser from 'phaser';
+import Phaser from 'phaser';
 import type {
     Building, BuildingType, Coord, Dir, Drop, ItemType, ResourceType, ResourceNode, Robot, RobotKind,
 } from '../types';

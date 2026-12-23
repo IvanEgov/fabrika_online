@@ -1,17 +1,18 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useGameStore, availableOf } from '../state/store';
 import { ITEMS, RECIPES, BUILDINGS, RESOURCE_TYPES } from '../game/config';
 import { recipeText } from '../game/economy';
+import { computeBonuses } from '../game/bonuses';
 import { TECHS, TECH_BY_ID, TIER_META, techReady, techCostItems, buildingTech } from '../game/techs';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BuildingType, ItemType, ResourceType, Tech, TechId } from '../game/types';
 
-const COL_W = 216;
-const COL_GAP = 62;
-const NODE_H = 92;
-const ROW_GAP = 26;
-const TIERS = 4;
-const ROWS = 3;
+const COL_W = 196;
+const COL_GAP = 52;
+const NODE_H = 82;
+const ROW_GAP = 16;
+const TIERS = 7;
+const ROWS = 7;
 const BOARD_W = TIERS * COL_W + (TIERS - 1) * COL_GAP;
 const BOARD_H = ROWS * NODE_H + (ROWS - 1) * ROW_GAP;
 
@@ -42,12 +43,14 @@ export function TechTree() {
     const money = useGameStore((s) => s.money);
     const inventory = useGameStore((s) => s.inventory);
     const buildings = useGameStore((s) => s.buildings);
+    const skills = useGameStore((s) => s.skills);
     const level = useGameStore((s) => s.level);
     const start = useGameStore((s) => s.startResearch);
     const setTool = useGameStore((s) => s.setTool);
     const setMode = useGameStore((s) => s.setMode);
+    const requestMarket = useGameStore((s) => s.requestMarket);
 
-    const [pick, setPick] = useState<TechId>('logging');
+    const [pick, setPick] = useState<TechId>('fire');
     const [now, setNow] = useState(Date.now());
 
     useEffect(() => {
@@ -59,6 +62,7 @@ export function TechTree() {
     }, [open, setOpen]);
 
     const avail = useMemo(() => availableOf({ inventory, buildings }), [inventory, buildings]);
+    const bon = useMemo(() => computeBonuses(buildings, techs, skills, now), [buildings, techs, skills, now]);
 
     useEffect(() => {
         if (!open) return;
@@ -71,13 +75,18 @@ export function TechTree() {
 
     const activeId = research ? research.id : null;
     const prog = research ? Math.min(1, (now - research.startedAt) / research.ms) : 0;
-    const sel = TECH_BY_ID[pick];
+    const left = research ? Math.max(0, Math.ceil((research.startedAt + research.ms - now) / 1000)) : 0;
+
+    const sel: Tech = TECH_BY_ID[pick] ?? TECHS[0];
     const selStatus = statusOf(sel, techs, activeId);
     const items = techCostItems(sel);
-    const missingMoney = money < sel.money;
+    const discount = Math.min(0.5, (skills.research_fund ?? 0) * 0.04);
+    const selPrice = Math.round(sel.money * (1 - discount));
+    const selMs = Math.max(3000, sel.ms / bon.research);
+    const missingMoney = money < selPrice;
     const missingItems = items.filter((it) => avail[it] < (sel.cost[it] ?? 0));
     const canStart = selStatus === 'ready' && !research && !missingMoney && missingItems.length === 0;
-    const left = research ? Math.max(0, Math.ceil((research.startedAt + research.ms - now) / 1000)) : 0;
+    const meta = TIER_META[sel.tier] ?? TIER_META[0];
 
     const goBuild = (type: BuildingType) => {
         unlockAudio();
@@ -92,11 +101,8 @@ export function TechTree() {
         setOpen(false);
         sfx.open();
     };
-    const goTech = (id: TechId) => {
-        unlockAudio();
-        setPick(id);
-        sfx.rotate();
-    };
+    const goTech = (id: TechId) => { unlockAudio(); setPick(id); sfx.rotate(); };
+    const goMarket = () => { unlockAudio(); requestMarket(); setOpen(false); };
 
     return (
         <div className="modal-scrim tech-scrim" onClick={() => setOpen(false)}>
@@ -105,15 +111,15 @@ export function TechTree() {
                     <div>
                         <div className="tech-title">🔬 ДЕРЕВО ИССЛЕДОВАНИЙ</div>
                         <div className="tech-sub">
-                            Изучено {techs.length}/{TECHS.length} · технология стоит монет <b>и материалов</b> —
-                            сначала построй цепочку, довези товар на склад или в 📡, потом изучай
+                            Изучено {techs.length}/{TECHS.length} · скорость науки ×{bon.research.toFixed(2)}
+                            {discount > 0 ? ' · скидка ' + Math.round(discount * 100) + '%' : ''} · технология стоит монет <b>и материалов</b>
                         </div>
                     </div>
                     <button className="ctl" onClick={() => setOpen(false)}>✕</button>
                 </div>
 
                 <div className={'tech-progress' + (research ? ' on' : '')}>
-                    {research ? (
+                    {research && TECH_BY_ID[research.id] ? (
                         <>
                             <span className="tech-progress-icon">{TECH_BY_ID[research.id].icon}</span>
                             <div className="tech-progress-body">
@@ -133,10 +139,9 @@ export function TechTree() {
                         <div className="tech-board" style={{ width: BOARD_W, height: BOARD_H }}>
                             <svg className="tech-links" width={BOARD_W} height={BOARD_H}>
                                 {TECHS.map((t) =>
-                                    t.req.map((rid) => {
+                                    t.req.map((rid: TechId) => {
                                         const r = TECH_BY_ID[rid];
-                                        if (!r) return null; // Пропускаем несуществующие требования
-
+                                        if (!r) return null;
                                         const x1 = nx(r) + COL_W;
                                         const y1 = ny(r) + NODE_H / 2;
                                         const x2 = nx(t);
@@ -144,11 +149,7 @@ export function TechTree() {
                                         const mid = (x1 + x2) / 2;
                                         const lit = techs.includes(rid);
                                         const flowing = lit && activeId === t.id;
-
-                                        // Безопасное получение цвета с фолбэком на 0-й тир
-                                        const meta = TIER_META[t.tier] || TIER_META[0];
-                                        const col = meta.color;
-
+                                        const col = (TIER_META[t.tier] ?? TIER_META[0]).color;
                                         return (
                                             <path
                                                 key={rid + '-' + t.id}
@@ -157,7 +158,7 @@ export function TechTree() {
                                                 style={lit ? { stroke: col, color: col } : undefined}
                                             />
                                         );
-                                    }).filter(Boolean) // Убираем null
+                                    }).filter(Boolean),
                                 )}
                             </svg>
 
@@ -169,24 +170,25 @@ export function TechTree() {
 
                             {TECHS.map((t) => {
                                 const st = statusOf(t, techs, activeId);
-                                const meta = TIER_META[t.tier] || TIER_META[0];
+                                const tm = TIER_META[t.tier] ?? TIER_META[0];
                                 const isPick = pick === t.id;
+                                const price = Math.round(t.money * (1 - discount));
                                 return (
                                     <button
                                         key={t.id}
                                         className={'tech-node ' + st + (isPick ? ' pick' : '')}
                                         style={{
                                             left: nx(t), top: ny(t), width: COL_W, height: NODE_H,
-                                            borderColor: st === 'locked' ? undefined : meta.color,
-                                            boxShadow: st === 'done' ? '0 0 18px ' + meta.glow : isPick ? '0 0 0 2px ' + meta.color : undefined,
+                                            borderColor: st === 'locked' ? undefined : tm.color,
+                                            boxShadow: st === 'done' ? '0 0 18px ' + tm.glow : isPick ? '0 0 0 2px ' + tm.color : undefined,
                                         }}
                                         onClick={() => { unlockAudio(); setPick(t.id); sfx.rotate(); }}
                                     >
-                                        <span className="tech-node-icon" style={{ background: meta.glow }}>{t.icon}</span>
+                                        <span className="tech-node-icon" style={{ background: tm.glow }}>{t.icon}</span>
                                         <span className="tech-node-body">
                                             <span className="tech-node-name">{t.name}</span>
                                             <span className="tech-node-cost">
-                                                <span className={money < t.money && st === 'ready' ? 'short' : ''}>{t.money}💰</span>
+                                                <span className={money < price && st === 'ready' ? 'short' : ''}>{price}💰</span>
                                                 {techCostItems(t).map((it) => (
                                                     <span key={it} className={avail[it] < (t.cost[it] ?? 0) && st === 'ready' ? 'short' : ''}>
                                                         {t.cost[it]}{ITEMS[it].icon}
@@ -203,12 +205,12 @@ export function TechTree() {
                         </div>
                     </div>
 
-                    <aside className="tech-detail" style={{ borderColor: TIER_META[sel.tier].color }}>
+                    <aside className="tech-detail" style={{ borderColor: meta.color }}>
                         <div className="tech-detail-head">
-                            <span className="tech-detail-icon" style={{ background: TIER_META[sel.tier].glow }}>{sel.icon}</span>
+                            <span className="tech-detail-icon" style={{ background: meta.glow }}>{sel.icon}</span>
                             <div>
                                 <div className="tech-detail-name">{sel.name}</div>
-                                <div className="tech-detail-tier" style={{ color: TIER_META[sel.tier].color }}>{TIER_META[sel.tier].name}</div>
+                                <div className="tech-detail-tier" style={{ color: meta.color }}>{meta.name}</div>
                             </div>
                         </div>
 
@@ -223,7 +225,7 @@ export function TechTree() {
                             <>
                                 <div className="tech-block-title">Требует изученным</div>
                                 <div className="tech-chips">
-                                    {sel.req.map((r) => (
+                                    {sel.req.map((r: TechId) => (
                                         <button
                                             key={r}
                                             className={'tech-chip' + (techs.includes(r) ? ' ok' : '')}
@@ -241,9 +243,9 @@ export function TechTree() {
                         <div className="tech-costs">
                             <div className={'tech-cost-row' + (missingMoney ? ' short' : '')}>
                                 <span>💰 Монеты</span>
-                                <b>{money.toLocaleString('ru-RU')} / {sel.money.toLocaleString('ru-RU')}</b>
+                                <b>{Math.floor(money).toLocaleString('ru-RU')} / {selPrice.toLocaleString('ru-RU')}</b>
                             </div>
-                            {items.map((it: ItemType) => {
+                            {items.map((it) => {
                                 const need = sel.cost[it] ?? 0;
                                 const have = avail[it];
                                 return (
@@ -262,12 +264,10 @@ export function TechTree() {
                                     {missingMoney && (
                                         <div className="tech-chain">
                                             <div className="tech-chain-head">
-                                                <span>💰 Не хватает {(sel.money - money).toLocaleString('ru-RU')}</span>
+                                                <span>💰 Не хватает {Math.ceil(selPrice - money).toLocaleString('ru-RU')}</span>
                                             </div>
-                                            <div className="tech-chain-recipe">Продай продукцию на рынке — дороже всего 🛠️ и 💠</div>
-                                            <button className="tech-chain-btn" onClick={() => { unlockAudio(); useGameStore.getState().requestMarket(); setOpen(false); }}>
-                                                📡 На рынок
-                                            </button>
+                                            <div className="tech-chain-recipe">Продай продукцию — дороже всего 🚗, ✈️, 🔮 и 💾</div>
+                                            <button className="tech-chain-btn" onClick={goMarket}>📡 На рынок</button>
                                         </div>
                                     )}
                                     {missingItems.map((it) => {
@@ -275,8 +275,8 @@ export function TechTree() {
                                         const short = need - avail[it];
                                         const raw = (RESOURCE_TYPES as string[]).includes(it as ResourceType);
                                         const prod = producerOf(it);
-                                        const needTech = prod ? buildingTech(prod) : null;
-                                        const techLocked = !!needTech && !techs.includes(needTech);
+                                        const needTech: TechId | null = prod ? buildingTech(prod) : null;
+                                        const techLocked = needTech !== null && !techs.includes(needTech);
                                         const cfg = prod ? BUILDINGS[prod] : null;
                                         const recipe = prod ? RECIPES[prod] : undefined;
                                         const count = prod ? buildings.filter((b) => b.type === prod).length : 0;
@@ -289,7 +289,7 @@ export function TechTree() {
                                                 </div>
                                                 <div className="tech-chain-recipe">
                                                     {raw
-                                                        ? '⛏️ Ломай узлы на острове и поднимай россыпь'
+                                                        ? '⛏️ Ломай узлы, ставь фермы/шахты или башни'
                                                         : cfg && recipe
                                                             ? cfg.icon + ' ' + cfg.name + (count > 0 ? ' ×' + count : ' — не построено') + ' · ' + recipeText(recipe)
                                                             : 'Покупается на рынке'}
@@ -300,14 +300,12 @@ export function TechTree() {
                                                     <button className="tech-chain-btn warn" onClick={() => goTech(needTech)}>
                                                         🔬 Сначала «{TECH_BY_ID[needTech].name}»
                                                     </button>
-                                                ) : prod && !lvlLocked ? (
+                                                ) : prod && cfg && !lvlLocked ? (
                                                     <button className="tech-chain-btn" onClick={() => goBuild(prod)}>
-                                                        {count > 0 ? '🏗️ Построить ещё' : '🏗️ Построить ' + cfg!.name}
+                                                        {count > 0 ? '🏗️ Построить ещё' : '🏗️ Построить ' + cfg.name}
                                                     </button>
                                                 ) : (
-                                                    <button className="tech-chain-btn" onClick={() => { unlockAudio(); useGameStore.getState().requestMarket(); setOpen(false); }}>
-                                                        📡 Купить на рынке
-                                                    </button>
+                                                    <button className="tech-chain-btn" onClick={goMarket}>📡 Купить на рынке</button>
                                                 )}
                                             </div>
                                         );
@@ -319,7 +317,7 @@ export function TechTree() {
                         <button
                             className="tech-start"
                             disabled={!canStart}
-                            style={canStart ? { background: 'linear-gradient(135deg, ' + TIER_META[sel.tier].color + ', #ffffff33)' } : undefined}
+                            style={canStart ? { background: 'linear-gradient(135deg, ' + meta.color + ', #ffffff33)' } : undefined}
                             onClick={() => { unlockAudio(); if (start(sel.id)) sfx.quest(); else sfx.error(); }}
                         >
                             {selStatus === 'done' ? '✓ Уже изучено'
@@ -327,7 +325,7 @@ export function TechTree() {
                                     : selStatus === 'locked' ? '🔒 Не открыто'
                                         : research ? 'Лаборатория занята'
                                             : missingMoney || missingItems.length > 0 ? 'Не хватает ресурсов'
-                                                : 'Исследовать · ' + Math.round(sel.ms / 1000) + 'с'}
+                                                : 'Исследовать · ' + Math.round(selMs / 1000) + 'с'}
                         </button>
                     </aside>
                 </div>

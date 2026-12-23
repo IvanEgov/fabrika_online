@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/store';
 import { ITEMS, TRADE_ITEMS, ENERGY_PACK } from '../game/config';
 import { unitPrice, buyUnitPrice, maxEnergy, sellBonus } from '../game/economy';

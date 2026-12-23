@@ -1,4 +1,4 @@
-﻿import type { SkillKey } from './types';
+import type { SkillKey } from './types';
 
 export type SkillCategory = 'production' | 'logistics' | 'economy' | 'science' | 'combat';
 

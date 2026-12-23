@@ -13,13 +13,13 @@ export interface FlowWork {
 
 export interface FlowEvent { exported: number; exportItem: ItemType; stored: number; }
 
-/** Клетка, КУДА лента отдаёт груз. */
+/** РљР»РµС‚РєР°, РљРЈР”Рђ Р»РµРЅС‚Р° РѕС‚РґР°С‘С‚ РіСЂСѓР·. */
 function aheadOf(c: Coord, dir: Dir): Coord {
     const v = DIR_VEC[dir];
     return { x: c.x + v.x, y: c.y + v.y };
 }
 
-/** Клетка, ОТКУДА лента забирает груз (за её спиной). */
+/** РљР»РµС‚РєР°, РћРўРљРЈР”Рђ Р»РµРЅС‚Р° Р·Р°Р±РёСЂР°РµС‚ РіСЂСѓР· (Р·Р° РµС‘ СЃРїРёРЅРѕР№). */
 function behindOf(c: Coord, dir: Dir): Coord {
     const v = DIR_VEC[dir];
     return { x: c.x - v.x, y: c.y - v.y };
@@ -88,7 +88,7 @@ function resolveSplitter(
     return null;
 }
 
-/** Куда поедет груз с этой клетки на следующем шаге — для отрисовки. */
+/** РљСѓРґР° РїРѕРµРґРµС‚ РіСЂСѓР· СЃ СЌС‚РѕР№ РєР»РµС‚РєРё РЅР° СЃР»РµРґСѓСЋС‰РµРј С€Р°РіРµ вЂ” РґР»СЏ РѕС‚СЂРёСЃРѕРІРєРё. */
 export function flowTarget(work: FlowWork, k: string, now: number, cap: number = SLOT_CAP): Coord | null {
     const belt = work.belts[k];
     if (belt) {
@@ -104,7 +104,7 @@ export function flowTarget(work: FlowWork, k: string, now: number, cap: number =
     return null;
 }
 
-/** Что стоит за спиной ленты/тройника: здание-источник и есть ли в нём подходящий груз. */
+/** Р§С‚Рѕ СЃС‚РѕРёС‚ Р·Р° СЃРїРёРЅРѕР№ Р»РµРЅС‚С‹/С‚СЂРѕР№РЅРёРєР°: Р·РґР°РЅРёРµ-РёСЃС‚РѕС‡РЅРёРє Рё РµСЃС‚СЊ Р»Рё РІ РЅС‘Рј РїРѕРґС…РѕРґСЏС‰РёР№ РіСЂСѓР·. */
 export function intakeSource(
     work: FlowWork, k: string, now: number,
 ): { cell: Coord; building: Building; goods: ItemType | null } | null {
@@ -161,7 +161,7 @@ export function networkStep(work: FlowWork, now: number, cap: number = SLOT_CAP)
         return false;
     };
 
-    // 1. Отдача груза вперёд
+    // 1. РћС‚РґР°С‡Р° РіСЂСѓР·Р° РІРїРµСЂС‘Рґ
     for (const k of Object.keys(srcBelts)) {
         const b = srcBelts[k];
         if (!b.item) continue;
@@ -200,7 +200,7 @@ export function networkStep(work: FlowWork, now: number, cap: number = SLOT_CAP)
         }
     }
 
-    // сначала снимаем, потом кладём — грузы не теряются
+    // СЃРЅР°С‡Р°Р»Р° СЃРЅРёРјР°РµРј, РїРѕС‚РѕРј РєР»Р°РґС‘Рј вЂ” РіСЂСѓР·С‹ РЅРµ С‚РµСЂСЏСЋС‚СЃСЏ
     for (const m of moves) {
         if (m.fromKind === 'belt') nextBelts[m.from].item = null;
         else nextSplitters[m.from].item = null;
@@ -218,7 +218,7 @@ export function networkStep(work: FlowWork, now: number, cap: number = SLOT_CAP)
         }
     }
 
-    // 2. Забор груза из здания ЗА СПИНОЙ ленты
+    // 2. Р—Р°Р±РѕСЂ РіСЂСѓР·Р° РёР· Р·РґР°РЅРёСЏ Р—Рђ РЎРџРРќРћР™ Р»РµРЅС‚С‹
     for (const k of Object.keys(nextBelts)) {
         const b = nextBelts[k];
         if (b.item) continue;

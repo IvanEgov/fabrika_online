@@ -1,32 +1,29 @@
-﻿import { useState } from 'react';
-import { SHOP_ITEMS, SHOP_CATEGORIES, type ShopItem } from '../game/monetization';
+import { useState } from 'react';
+import { SHOP_ITEMS, SHOP_CATEGORIES } from '../game/monetization';
+import type { ShopItem } from '../game/monetization';
 import { useGameStore } from '../state/store';
 import { useAuthStore } from '../state/authStore';
+import { useUIStore } from '../state/uiStore';
 import { unlockAudio, sfx } from '../game/sound';
 
 export function ShopModal() {
-    const [open, setOpen] = useState(false);
-    const [category, setCategory] = useState('boost');
+    const open = useUIStore((s) => s.shopOpen);
+    const setOpen = useUIStore((s) => s.setShopOpen);
+    const [category, setCategory] = useState<string>('boost');
     const money = useGameStore((s) => s.money);
     const user = useAuthStore((s) => s.user);
+    const setAuthOpen = useAuthStore((s) => s.setModalOpen);
 
-    const handleBuy = (item: ShopItem) => {
-        if (!user) {
-            alert('Войдите в аккаунт для покупок');
-            return;
-        }
-        // TODO: Интеграция с платежной системой (ЮKassa, Stripe, etc.)
-        alert(`Покупка "${item.name}" за ${item.priceRub}₽ — интеграция платежей в разработке`);
+    const buy = (item: ShopItem) => {
+        unlockAudio();
+        if (!user) { setAuthOpen(true); sfx.error(); return; }
+        window.alert('Покупка «' + item.name + '» за ' + item.priceRub + '₽ — подключение платежей в работе. Ваш капитал: ' + Math.floor(money) + ' 💰');
         sfx.quest();
     };
 
     if (!open) {
         return (
-            <button
-                className="shop-fab"
-                onClick={() => { unlockAudio(); setOpen(true); sfx.open(); }}
-                title="Магазин"
-            >
+            <button className="shop-fab" onClick={() => { unlockAudio(); setOpen(true); sfx.open(); }} title="Магазин">
                 🛒
             </button>
         );
@@ -44,19 +41,19 @@ export function ShopModal() {
                 </div>
 
                 <div className="shop-categories">
-                    {SHOP_CATEGORIES.map((cat) => (
+                    {SHOP_CATEGORIES.map((c) => (
                         <button
-                            key={cat.id}
-                            className={'shop-cat-btn' + (category === cat.id ? ' active' : '')}
-                            onClick={() => setCategory(cat.id)}
+                            key={c.id}
+                            className={'shop-cat-btn' + (category === c.id ? ' active' : '')}
+                            onClick={() => { unlockAudio(); setCategory(c.id); sfx.rotate(); }}
                         >
-                            {cat.icon} {cat.name}
+                            {c.icon} {c.name}
                         </button>
                     ))}
                 </div>
 
                 <div className="shop-grid">
-                    {SHOP_ITEMS.filter((it) => it.category === category).map((item) => (
+                    {SHOP_ITEMS.filter((i) => i.category === category).map((item) => (
                         <div key={item.id} className="shop-card">
                             <div className="shop-card-icon">{item.icon}</div>
                             <div className="shop-card-body">
@@ -65,17 +62,13 @@ export function ShopModal() {
                             </div>
                             <div className="shop-card-price">
                                 <span className="shop-price">{item.priceRub}₽</span>
-                                <button className="shop-buy-btn" onClick={() => handleBuy(item)}>
-                                    Купить
-                                </button>
+                                <button className="shop-buy-btn" onClick={() => buy(item)}>Купить</button>
                             </div>
                         </div>
                     ))}
                 </div>
 
-                <div className="shop-footer">
-                    💡 Покупки поддерживают развитие игры. Все бусты временные, косметика — навсегда.
-                </div>
+                <div className="shop-footer">Бусты временные, косметика — навсегда. Покупки поддерживают развитие игры.</div>
             </div>
         </div>
     );

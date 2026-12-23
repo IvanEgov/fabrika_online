@@ -1,4 +1,4 @@
-﻿import type { BuildingType, Recipe } from './types';
+import type { BuildingType, Recipe } from './types';
 
 export type BuildingCategory = 'production' | 'storage' | 'energy' | 'science' | 'defense' | 'decor' | 'special';
 

@@ -1,6 +1,3 @@
-﻿
-
-import { AuthModal } from './components/AuthModal';
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { IslandScene } from './game/scenes/IslandScene';
@@ -11,8 +8,11 @@ import { BuildingModal } from './components/BuildingModal';
 import { FlowModal } from './components/FlowModal';
 import { SkillsPanel } from './components/SkillsPanel';
 import { TechTree } from './components/TechTree';
-import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 import { ShopModal } from './components/ShopModal';
+import { AuthModal } from './components/AuthModal';
+import { Diagnostics } from './components/Diagnostics';
+import { MobileShell } from './components/MobileShell';
+import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 
 export default function App() {
     const ref = useRef<Phaser.Game | null>(null);
@@ -41,10 +41,11 @@ export default function App() {
             <SkillsPanel />
             <TechTree />
             <ShopModal />
+            <AuthModal />
             <WelcomeCard />
             <VictoryModal />
-            <AuthModal />
+            <MobileShell />
+            <Diagnostics />
         </div>
     );
- 
 }

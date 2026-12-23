@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/store';
 import { QUESTS } from '../game/config';
 import { questProgress } from '../game/economy';
@@ -30,7 +30,7 @@ export function QuestCard() {
                 <span className="quest-trophy">🏆</span>
                 <div>
                     <div className="quest-title">ПОБЕДА</div>
-                    <div className="quest-sub">Мегапроект завершён — свободная игра</div>
+                    <div className="quest-sub">Свободная игра — расширяй империю</div>
                 </div>
             </div>
         );
@@ -65,19 +65,28 @@ export function WelcomeCard() {
     const dismiss = useGameStore((s) => s.dismissTutorial);
     if (seen) return null;
     return (
-        <div className="modal-scrim">
-            <div className="welcome-card">
-                <div className="welcome-title">🏭 FABRIKA <span>ONLINE</span></div>
-                <div className="welcome-sub">Ломай. Храни. Автоматизируй. Изобретай.</div>
-                <div className="welcome-lines">
-                    <div>🖱️ <b>Движение</b> — ЛКМ по земле · персонаж смотрит за мышкой</div>
-                    <div>⛏️ <b>Разрушение</b> — ПКМ по узлу (или E): ресурс <b>высыпается</b> на землю</div>
-                    <div>📦 <b>Склады</b>: 🧰 1 ячейка · 📦 4 · 🏬 9 — по <b>100 шт</b>, тип ячейки назначается</div>
-                    <div>🔗 <b>Ленты и 🔀 тройники</b> (ур.2) — тяни мышкой, <b>F</b> поворот, клик — фильтр</div>
-                    <div>🔬 <b>Дерево исследований</b> — технологии стоят монет <b>и материалов</b>: построй цепочку, довези товар</div>
-                    <div>🎓 Навыки за уровни · 🗺 расширение острова · 🏆 финал — Мегапроект</div>
+        <div className="modal-scrim welcome-scrim" onClick={() => { unlockAudio(); dismiss(); }}>
+            <div className="welcome-card" onClick={(e) => e.stopPropagation()}>
+                <div className="welcome-header">
+                    <div className="welcome-title">🏭 FABRIKA <span>ONLINE</span></div>
+                    <div className="welcome-sub">Ломай. Храни. Автоматизируй. Изобретай.</div>
                 </div>
-                <button className="welcome-go" onClick={() => { unlockAudio(); sfx.open(); dismiss(); }}>Вперёд!</button>
+                <div className="welcome-scroll">
+                    <div className="welcome-lines">
+                        <div>🖱️ <b>Движение</b> — ЛКМ по земле · персонаж смотрит за мышкой</div>
+                        <div>⛏️ <b>Разрушение</b> — ПКМ по узлу (или E): ресурс <b>высыпается</b> на землю</div>
+                        <div>📦 <b>Склады</b>: 🧰 1 ячейка · 📦 4 · 🏬 9 — по <b>100 шт</b>, тип ячейки назначается</div>
+                        <div>🔗 <b>Ленты и 🔀 тройники</b> (ур.2) — тяни мышкой, <b>F</b> поворот, клик — фильтр</div>
+                        <div>🔬 <b>Дерево исследований</b> — технологии стоят монет <b>и материалов</b>: построй цепочку, довези товар</div>
+                        <div>🎓 Навыки за уровни · 🗺 расширение острова · 🏆 финал — Мегапроект</div>
+                        <div>☁️ <b>Облачные сохранения</b> — прогресс синхронизируется между устройствами</div>
+                        <div>📱 <b>Мобильная версия</b> — играй на телефоне с удобным интерфейсом</div>
+                    </div>
+                </div>
+                <div className="welcome-footer">
+                    <button className="welcome-go" onClick={() => { unlockAudio(); sfx.open(); dismiss(); }}>Вперёд!</button>
+                    <div className="welcome-hint">Или тапни в любое место, чтобы закрыть</div>
+                </div>
             </div>
         </div>
     );

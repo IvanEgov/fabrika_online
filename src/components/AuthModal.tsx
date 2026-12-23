@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { useAuthStore } from '../state/authStore';
 import { login, register, loginWithGoogle, resetPassword } from '../services/auth';
 import { unlockAudio, sfx } from '../game/sound';

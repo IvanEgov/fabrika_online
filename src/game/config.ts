@@ -1,4 +1,4 @@
-﻿import type { ItemType, ResourceType, BoostType, BuildingType, Recipe, Quest, RobotKind, SkillKey } from './types';
+import type { ItemType, ResourceType, BoostType, BuildingType, Recipe, Quest, RobotKind, SkillKey } from './types';
 
 export const TILE_SIZE = 20;
 export const MAP_RADIUS = 32;

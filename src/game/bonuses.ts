@@ -1,4 +1,4 @@
-﻿import type { Building, BuildingType, Skills, TechId } from './types';
+import type { Building, BuildingType, Skills, TechId } from './types';
 import { GENERATORS, SCIENCE, AURA, STORAGE, SLOT_CAP } from './config';
 import { techEffects } from './techs';
 import { isBuilt } from './buildings';

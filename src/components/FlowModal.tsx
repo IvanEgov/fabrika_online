@@ -1,4 +1,4 @@
-﻿import { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useGameStore } from '../state/store';
 import { ITEMS, ALL_ITEMS } from '../game/config';
 import { DIR_ARROW, DIR_NAME, DIR_ORDER, turnDir, oppositeDir } from '../game/grid';

@@ -1,4 +1,4 @@
-﻿import type { Skills, SkillKey, TechId } from './types';
+import type { Skills, SkillKey, TechId } from './types';
 import { MAP_RADIUS, MAX_RADIUS, EXPAND_STEP, EXPAND_BASE_COST, EXPAND_GROWTH, ROBOTS, SKILL_MAX } from './config';
 import { techEffects } from './techs';
 import { SKILLS, SKILL_BY_KEY } from './skillCategories';

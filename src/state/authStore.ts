@@ -39,12 +39,12 @@ export const useAuthStore = create<AuthState>()(
     )
 );
 
-// Инициализация слушателя авторизации
+// РРЅРёС†РёР°Р»РёР·Р°С†РёСЏ СЃР»СѓС€Р°С‚РµР»СЏ Р°РІС‚РѕСЂРёР·Р°С†РёРё
 watchAuth((user) => {
     const state = useAuthStore.getState();
     state.setUser(user);
 
-    // Автоматическая загрузка при входе
+    // РђРІС‚РѕРјР°С‚РёС‡РµСЃРєР°СЏ Р·Р°РіСЂСѓР·РєР° РїСЂРё РІС…РѕРґРµ
     if (user && state.cloudSync) {
         loadGame(user.uid, 'main').catch(console.error);
     }

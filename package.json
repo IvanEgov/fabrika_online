@@ -5,9 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "dev:phone": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "build:fast": "vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "deploy": "npm run build && firebase deploy --only hosting --project fabrika-online",
+    "deploy:fast": "npm run build:fast && firebase deploy --only hosting --project fabrika-online",
+    "deploy:preview": "firebase hosting:channel:deploy test --project fabrika-online",
+    "channels": "firebase hosting:channel:list --project fabrika-online"
   },
   "dependencies": {
     "firebase": "^13.5.1",

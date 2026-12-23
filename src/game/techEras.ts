@@ -1,4 +1,4 @@
-﻿import type { TechId, ItemType } from './types';
+import type { TechId } from './types';
 
 export type EraId = 'stone' | 'bronze' | 'iron' | 'industrial' | 'electric' | 'digital' | 'cosmic';
 
@@ -21,25 +21,62 @@ export const ERAS: Era[] = [
 ];
 
 export const TECH_ERA_MAP: Record<TechId, EraId> = {
-    // Камень
-    logging: 'stone', masonry: 'stone', hydraulics: 'stone',
-    fire: 'stone', pottery: 'stone', agriculture: 'stone',
-    // Бронза
-    glassmaking: 'bronze', mechanics: 'bronze', logistics1: 'bronze',
-    bronze_work: 'bronze', wheel: 'bronze', writing: 'bronze', sailing: 'bronze',
-    // Железо
-    electronics: 'iron', geology: 'iron', trade1: 'iron',
-    iron_work: 'iron', construction: 'iron', currency: 'iron', mathematics: 'iron',
-    // Индустриальная
-    automation: 'industrial', industry: 'industrial',
-    steam: 'industrial', railway: 'industrial', chemistry: 'industrial',
-    banking: 'industrial', factory: 'industrial',
-    // Электрическая
-    electricity: 'electric', radio: 'electric', combustion: 'electric',
-    mass_production: 'electric', flight: 'electric',
-    // Цифровая
-    computers: 'digital', internet: 'digital', robotics: 'digital', ai: 'digital',
-    // Космическая
-    rocketry: 'cosmic', satellites: 'cosmic', space_station: 'cosmic',
+    fire: 'stone',
+    logging: 'stone',
+    masonry: 'stone',
+    pottery: 'stone',
+    hydraulics: 'stone',
+    agriculture: 'stone',
+
+    bronze_work: 'bronze',
+    glassmaking: 'bronze',
+    mechanics: 'bronze',
+    wheel: 'bronze',
+    logistics1: 'bronze',
+    writing: 'bronze',
+    sailing: 'bronze',
+
+    iron_work: 'iron',
+    electronics: 'iron',
+    geology: 'iron',
+    construction: 'iron',
+    currency: 'iron',
+    trade1: 'iron',
+    mathematics: 'iron',
+
+    steam: 'industrial',
+    chemistry: 'industrial',
+    factory: 'industrial',
+    banking: 'industrial',
+    railway: 'industrial',
+    industry: 'industrial',
+    automation: 'industrial',
+
+    electricity: 'electric',
+    combustion: 'electric',
+    mass_production: 'electric',
+    radio: 'electric',
+    flight: 'electric',
+    fortification: 'electric',
+
+    computers: 'digital',
+    internet: 'digital',
+    robotics: 'digital',
+    ai: 'digital',
+    nanotech: 'digital',
+    solar: 'digital',
+
+    rocketry: 'cosmic',
+    nuclear: 'cosmic',
+    satellites: 'cosmic',
+    fusion: 'cosmic',
+    space_station: 'cosmic',
     megaproject: 'cosmic',
 };
+
+export const ERA_BY_TIER: EraId[] = ['stone', 'bronze', 'iron', 'industrial', 'electric', 'digital', 'cosmic'];
+
+export function eraOf(id: TechId): Era {
+    const eraId = TECH_ERA_MAP[id] ?? 'stone';
+    return ERAS.find((e) => e.id === eraId) ?? ERAS[0];
+}
