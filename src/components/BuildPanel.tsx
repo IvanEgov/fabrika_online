@@ -110,7 +110,7 @@ export function BuildPanel() {
                                         const parts: React.ReactNode[] = [];
                                         if (ec.frame) parts.push(
                                             <span key="f" style={{ color: have('frame') >= ec.frame ? '#7ef0b2' : '#ff8a8a' }}>
-                                                {ec.frame}🪜
+                                                {ec.frame}🔲
                                             </span>,
                                         );
                                         if (ec.glue) parts.push(

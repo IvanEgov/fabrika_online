@@ -1,6 +1,3 @@
-import { extraCost as getExtraCost } from '../buildingCosts';
-import { storedTotal } from '../storage';
-import { extraCostLabel } from '../buildingCosts';
 import Phaser from 'phaser';
 import type {
     Building, BuildingType, Coord, Dir, Drop, ItemType, ResourceType, ResourceNode, Robot, RobotKind,
@@ -8,19 +5,22 @@ import type {
 import {
     TILE_SIZE, MOVE_SPEED, PICK_RADIUS, RESOURCES, ITEMS, BUILDINGS, RECIPES, TOWERS,
     TERMINAL_CELL, ROBOTS, BUFFER_CAP, BELT, SPLITTER, DEMOLISH_REFUND,
+    RENEWABLE_GENERATORS, FUEL_GENERATORS,
 } from '../config';
 import { isOnIsland, islandHalfWidth, key, unkey, toPixel, fromPixel, DIR_VEC, dirBetween } from '../grid';
 import { findPath } from '../pathfinding';
 import { footprint, isBuilt, placementIssue } from '../buildings';
 import { has, rushCost, speedOf, energyCost, outputFull } from '../economy';
-import { isStorage, slotsOf, storedSum, storedCap, storeAccepts } from '../storage';
+import { isStorage, slotsOf, storedSum, storedCap, storeAccepts, storedTotal } from '../storage';
 import { flowTarget, splitterOuts, intakeSource } from '../flowNetwork';
 import type { FlowWork } from '../flowNetwork';
 import { playerDamage, playerSpeedMul, robotSpeedMul, haulerCarry } from '../skills';
 import { computeBonuses } from '../bonuses';
+import { extraCost as getExtraCost, extraCostLabel } from '../buildingCosts';
 import { TECH_BY_ID } from '../techs';
 import { generateAllTextures, SPIN_DETAIL, PULSE_DETAIL, SMOKE_TYPES } from '../sprites';
 import { useGameStore, buildingAt, isTerminalCell } from '../../state/store';
+import { countItem, consumeItem } from '../../state/inventory';
 import { sfx, unlockAudio } from '../sound';
 
 interface BuildingSprite {
@@ -73,6 +73,7 @@ export class IslandScene extends Phaser.Scene {
     private beltPrev = new Map<string, ItemType | null>();
     private beltPrevReady = false;
     private towerCd = new Map<string, number>();
+    private towerDry = new Set<string>();
     private lastTowerScan = 0;
     private islandGfx!: Phaser.GameObjects.Graphics;
     private pathGfx!: Phaser.GameObjects.Graphics;
@@ -109,6 +110,7 @@ export class IslandScene extends Phaser.Scene {
         this.beltPrev = new Map<string, ItemType | null>();
         this.beltPrevReady = false;
         this.towerCd = new Map<string, number>();
+        this.towerDry = new Set<string>();
         this.lastTowerScan = 0;
         this.buildingSprites = new Map<string, BuildingSprite>();
         this.bots = new Map<string, Bot>();
@@ -277,6 +279,7 @@ export class IslandScene extends Phaser.Scene {
                         sp.root.destroy();
                         this.buildingSprites.delete(id);
                         this.towerCd.delete(id);
+                        this.towerDry.delete(id);
                     }
                 });
                 this.rebuildBlocked();
@@ -404,6 +407,8 @@ export class IslandScene extends Phaser.Scene {
             s.setAlpha(left < 20000 ? 0.35 + 0.65 * Math.abs(Math.sin(now / 220)) : 1);
         }
 
+        const ammoStock = countItem('ammo');
+
         for (const b of st.buildings) {
             const s = this.buildingSprites.get(b.id);
             if (!s) continue;
@@ -422,10 +427,35 @@ export class IslandScene extends Phaser.Scene {
                 s.status.setText(sum > 0 ? '📦' + sum : '').setVisible(sum > 0);
                 continue;
             }
+            const tw = TOWERS[b.type];
+            if (tw) {
+                s.bar.clear();
+                const dry = ammoStock < tw.ammo;
+                s.status.setText(dry ? '🎯❗' : '🎯' + ammoStock).setVisible(true);
+                s.status.setColor(dry ? '#ff8a8a' : '#9ff5ec');
+                continue;
+            }
+            const fg = FUEL_GENERATORS[b.type];
+            if (fg) {
+                s.bar.clear();
+                const stored = storedTotal(st.buildings);
+                const fuel = (st.inventory[fg.fuel] ?? 0) + (stored[fg.fuel] ?? 0);
+                const dry = fuel < fg.amount;
+                s.status.setText(dry ? ITEMS[fg.fuel].icon + '❗' : '⚡').setVisible(true);
+                s.status.setColor(dry ? '#ff8a8a' : '#ffd700');
+                continue;
+            }
+            if (RENEWABLE_GENERATORS[b.type]) {
+                s.bar.clear();
+                s.status.setText('⚡').setVisible(true);
+                s.status.setColor('#ffd700');
+                continue;
+            }
             if (!recipe) {
                 s.bar.clear();
                 const out = (Object.keys(b.output) as ItemType[]).reduce((a, k) => a + (b.output[k] ?? 0), 0);
                 s.status.setText(out > 0 ? '📤' + out : '').setVisible(out > 0);
+                s.status.setColor('#9ff5ec');
                 continue;
             }
             if (b.cycleStartedAt !== null) {
@@ -437,6 +467,7 @@ export class IslandScene extends Phaser.Scene {
                 const out = (Object.keys(b.output) as ItemType[]).reduce((a, k) => a + (b.output[k] ?? 0), 0);
                 const idle = !has(b.input, recipe.in) || st.energy < energyCost(b, recipe, bon.energyCostMul) || outputFull(b, recipe);
                 s.status.setText(out > 0 ? '📤' + out : idle ? '❗' : '').setVisible(out > 0 || idle);
+                s.status.setColor('#9ff5ec');
             }
         }
     }
@@ -462,6 +493,19 @@ export class IslandScene extends Phaser.Scene {
                 if (d <= cfg.range && d < bestD) { bestD = d; best = n; }
             }
             if (!best) continue;
+
+            if (!consumeItem('ammo', cfg.ammo)) {
+                this.towerCd.set(b.id, now + 2000);
+                if (!this.towerDry.has(b.id)) {
+                    this.towerDry.add(b.id);
+                    const sp0 = this.buildingSprites.get(b.id);
+                    if (sp0) this.floatText(sp0.cx, sp0.cy - 20, '🎯 нет патронов', '#ff8a8a', 11);
+                    sfx.error();
+                }
+                continue;
+            }
+            this.towerDry.delete(b.id);
+
             this.towerCd.set(b.id, now + cfg.ms / Math.max(0.2, speedMul));
             const sp = this.buildingSprites.get(b.id);
             const from = sp ? { x: sp.cx, y: sp.cy } : toPixel({ x: b.x, y: b.y });
@@ -1178,8 +1222,6 @@ export class IslandScene extends Phaser.Scene {
 
         if (bot.carrying) { this.botDeliver(bot); return; }
 
-        // Носильщик без груза: сначала забирает готовую продукцию из цехов,
-        // затем нужное сырьё со складов, затем россыпь на земле.
         const outBuildings = st.buildings.filter(
             (b) => isBuilt(b) && !isStorage(b.type) && !this.claimBld.has(b.id)
                 && (Object.keys(b.output) as ItemType[]).some((k) => (b.output[k] ?? 0) > 0),
@@ -1290,16 +1332,8 @@ export class IslandScene extends Phaser.Scene {
     }
 
     /**
-     * Доставка груза носильщиком. Жёсткий каскад приоритетов:
-     *
-     *  СЫРЬЁ (дерево, камень, железо, еда, вода, животные):
-     *    1. Здания-потребители, которым нужно это сырьё и есть место
-     *    2. Склады, если построены и принимают
-     *    3. Если некуда — ждём, не мусорим на землю
-     *
-     *  ПРОДУКЦИЯ (кирпич, слитки, микросхемы и т.д.):
-     *    1. Склады, если построены и есть место
-     *    2. Терминал (рынок) — только если складов нет вообще или они переполнены
+     * СЫРЬЁ: цеха-потребители → склады → ждать.
+     * ПРОДУКЦИЯ: склады → рынок (только если складов нет или они полны).
      */
     private botDeliver(bot: Bot): void {
         const st = useGameStore.getState();
@@ -1308,7 +1342,6 @@ export class IslandScene extends Phaser.Scene {
         const bon = computeBonuses(st.buildings, st.techs, st.skills, Date.now());
         const isRaw = (RESOURCES as Record<string, unknown>)[load.item] !== undefined;
 
-        // Склады, которые построены, не заняты другим носителем и готовы принять груз
         const openStorages = st.buildings.filter(
             (b) => isBuilt(b) && isStorage(b.type) && !this.claimBld.has(b.id)
                 && storeAccepts(slotsOf(b), load.item, bon.slotCap),
@@ -1318,7 +1351,6 @@ export class IslandScene extends Phaser.Scene {
         const plan: DeliverTarget[] = [];
 
         if (isRaw) {
-            // Приоритет 1: здания-потребители, которым это сырьё нужно прямо сейчас
             for (const c of st.buildings) {
                 const r = RECIPES[c.type];
                 if (!isBuilt(c) || !r || this.claimBld.has(c.id)) continue;
@@ -1326,25 +1358,17 @@ export class IslandScene extends Phaser.Scene {
                     plan.push({ kind: 'consumer', id: c.id });
                 }
             }
-            // Приоритет 2: склады
             for (const w of openStorages) plan.push({ kind: 'storage', id: w.id });
-            // Сырьё на рынок не несём — оно нужно цехам
         } else {
-            // Приоритет 1: склады
             for (const w of openStorages) plan.push({ kind: 'storage', id: w.id });
-            // Приоритет 2: рынок — строго последним, когда складов нет или они переполнены
-            if (!storageExists || openStorages.length === 0) {
-                plan.push({ kind: 'terminal' });
-            }
+            if (!storageExists || openStorages.length === 0) plan.push({ kind: 'terminal' });
         }
 
-        // Пытаемся доставить строго по порядку приоритетов
         for (const target of plan) {
             const cells = this.targetCells(st.buildings, target);
             if (this.around(cells, bot, () => this.botUnload(bot, target))) return;
         }
 
-        // Ничего не доступно — не мусорим, ждём пока освободится место
         this.floatText(bot.root.x, bot.root.y - 20, 'нет места, жду…', '#f6ad55', 10);
         this.release(bot);
         this.botIdle(bot, 2500 + Math.random() * 1500);
@@ -1380,13 +1404,12 @@ export class IslandScene extends Phaser.Scene {
         );
         if (base) return base;
 
-        // Проверка доп.материалов
         const need = getExtraCost(type);
         if (need.frame || need.glue || need.tools) {
             const stored = storedTotal(st.buildings);
             const have = (it: ItemType) => (st.inventory[it] ?? 0) + (stored[it] ?? 0);
             const missing: string[] = [];
-            if (have('frame') < need.frame) missing.push(need.frame + '🪜');
+            if (have('frame') < need.frame) missing.push(need.frame + '🔲');
             if (have('glue') < need.glue) missing.push(need.glue + '🩹');
             if (have('tools') < need.tools) missing.push(need.tools + '🛠️');
             if (missing.length) return 'нужны ' + missing.join(' ');
@@ -1537,11 +1560,11 @@ export class IslandScene extends Phaser.Scene {
             this.ghost.strokeRect(cp.x - half + 2, cp.y - half + 2, TILE_SIZE - 4, TILE_SIZE - 4);
         }
         const extra = extraCostLabel(type);
-        const label = ok
-            ? cfg.icon + ' ' + cfg.name + ' · ' + cfg.w + '×' + cfg.h + (extra ? ' · ' + extra : '')
-            : '⛔ ' + issue;
-        this.setGhostLabel(a.x + (w - TILE_SIZE) / 2, a.y - half - 6, label, ok);
-
+        this.setGhostLabel(
+            a.x + (w - TILE_SIZE) / 2, a.y - half - 6,
+            ok ? cfg.icon + ' ' + cfg.name + ' · ' + cfg.w + '×' + cfg.h + (extra ? ' · ' + extra : '') : '⛔ ' + issue,
+            ok,
+        );
     }
 
     private addBuildingSprite(b: Building): void {

@@ -6,10 +6,12 @@ export type MobileCat = BuildingCategory | 'flow' | 'robots';
 
 interface UIState {
     shopOpen: boolean;
+    changelogOpen: boolean;
     tab: MobileTab;
     cat: MobileCat;
     questOpen: boolean;
     setShopOpen: (v: boolean) => void;
+    setChangelogOpen: (v: boolean) => void;
     setTab: (t: MobileTab) => void;
     setCat: (c: MobileCat) => void;
     setQuestOpen: (v: boolean) => void;
@@ -17,10 +19,12 @@ interface UIState {
 
 export const useUIStore = create<UIState>((set) => ({
     shopOpen: false,
+    changelogOpen: false,
     tab: null,
     cat: 'production',
     questOpen: false,
     setShopOpen: (v) => set({ shopOpen: v }),
+    setChangelogOpen: (v) => set({ changelogOpen: v }),
     setTab: (t) => set({ tab: t }),
     setCat: (c) => set({ cat: c }),
     setQuestOpen: (v) => set({ questOpen: v }),

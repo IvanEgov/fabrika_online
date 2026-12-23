@@ -4,21 +4,24 @@ import { useAuthStore } from '../state/authStore';
 import { useUIStore } from '../state/uiStore';
 import type { MobileCat, MobileTab } from '../state/uiStore';
 import {
-    BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, SLOT_CAP, QUESTS, MAX_RADIUS,
+    BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, QUESTS, MAX_RADIUS, APP_VERSION, TOWERS,
 } from '../game/config';
 import { recipeText, robotPrice, questProgress, xpNeed } from '../game/economy';
 import { isStorage, slotCount, storageEnergy } from '../game/storage';
 import { computeBonuses } from '../game/bonuses';
+import { extraCost } from '../game/buildingCosts';
+import { countItem } from '../state/inventory';
 import { buildingTech, TECH_BY_ID, TECHS } from '../game/techs';
 import { BUILDING_CATEGORIES, BUILDING_CATEGORY_MAP } from '../game/buildingCategories';
 import type { BuildingCategory } from '../game/buildingCategories';
 import { DIR_ARROW } from '../game/grid';
 import { unlockAudio, sfx } from '../game/sound';
-import type { BuildingType, RobotKind } from '../game/types';
+import type { BuildingType, ItemType, RobotKind } from '../game/types';
 
 const MQ = '(max-width: 900px)';
 
 const CATS: { id: MobileCat; icon: string; name: string; color: string }[] = [
+    { id: 'extract', icon: '⛏️', name: 'Добыча', color: BUILDING_CATEGORIES.extract.color },
     { id: 'production', icon: '🏭', name: 'Цеха', color: BUILDING_CATEGORIES.production.color },
     { id: 'flow', icon: '🔗', name: 'Ленты', color: '#4fd1c5' },
     { id: 'storage', icon: '📦', name: 'Склады', color: BUILDING_CATEGORIES.storage.color },
@@ -48,6 +51,7 @@ export function MobileShell() {
     const questOpen = useUIStore((s) => s.questOpen);
     const setQuestOpen = useUIStore((s) => s.setQuestOpen);
     const setShopOpen = useUIStore((s) => s.setShopOpen);
+    const setChangelogOpen = useUIStore((s) => s.setChangelogOpen);
 
     const money = useGameStore((s) => s.money);
     const energy = useGameStore((s) => s.energy);
@@ -69,6 +73,7 @@ export function MobileShell() {
     const questIndex = useGameStore((s) => s.questIndex);
     const stats = useGameStore((s) => s.stats);
     const research = useGameStore((s) => s.research);
+    const inventory = useGameStore((s) => s.inventory);
     const cloudBusy = useGameStore((s) => s.cloudBusy);
     const cloudMsg = useGameStore((s) => s.cloudMsg);
 
@@ -126,6 +131,8 @@ export function MobileShell() {
     const need = xpNeed(level);
     const growCost = Math.round(700 * Math.pow(1.9, Math.max(0, Math.round((islandRadius - 32) / 6))) * (1 - bon.expandDiscount));
     const canGrow = islandRadius < MAX_RADIUS;
+    const ammoStock = countItem('ammo');
+    const towerCount = buildings.filter((b) => TOWERS[b.type] !== undefined).length;
 
     const buildList = useMemo(() => {
         if (cat === 'flow' || cat === 'robots') return [] as BuildingType[];
@@ -252,6 +259,13 @@ export function MobileShell() {
                         <b>{Math.max(0, Math.ceil((research.startedAt + research.ms - now) / 1000))}с</b>
                     </div>
                 )}
+
+                {towerCount > 0 && (
+                    <div className="m-research" style={{ borderColor: ammoStock > 0 ? '#4fd1c5' : '#ff8a8a' }}>
+                        <span style={{ color: ammoStock > 0 ? '#9ff5ec' : '#ff8a8a' }}>🗼 Башен {towerCount}</span>
+                        <b style={{ color: ammoStock > 0 ? '#7ef0b2' : '#ff8a8a' }}>🎯 {ammoStock}</b>
+                    </div>
+                )}
             </div>
 
             <div className="m-dock">
@@ -280,7 +294,7 @@ export function MobileShell() {
                         </div>
 
                         <div className="m-sheet-tools">
-                            {(cat === 'flow' || cat === 'production') && (
+                            {(cat === 'flow' || cat === 'production' || cat === 'extract') && (
                                 <button className="m-tool" onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }}>
                                     {DIR_ARROW[beltDir]} Поворот
                                 </button>
@@ -354,16 +368,20 @@ export function MobileShell() {
                                 const price = Math.round(cfg.price * (1 - bon.buildDiscount));
                                 const active = tool?.kind === 'build' && tool.type === t;
                                 const count = buildings.filter((b) => b.type === t).length;
+                                const ec = extraCost(t);
+                                const have = (it: ItemType) => countItem(it);
+                                const shortMat =
+                                    have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
                                 const meta = locked
                                     ? techLocked && needTech ? '🔬 ' + TECH_BY_ID[needTech].name : 'ур. ' + cfg.unlockLevel
                                     : isStorage(t)
                                         ? slotCount(t) + '×' + bon.slotCap + ' · ⚡' + storageEnergy(t)
-                                        : price + '💰 · ' + cfg.w + '×' + cfg.h;
+                                        : price + '💰' + (ec.frame ? ' · ' + ec.frame + '🔲' : '') + (ec.glue ? ' ' + ec.glue + '🩹' : '') + (ec.tools ? ' ' + ec.tools + '🛠️' : '');
                                 return (
                                     <button
                                         key={t}
                                         className={'m-card' + (active ? ' on' : '') + (locked ? ' locked' : '')}
-                                        disabled={locked || (!active && money < price)}
+                                        disabled={locked || (!active && (money < price || shortMat))}
                                         title={r ? recipeText(r) : cfg.name}
                                         onClick={() => {
                                             if (techLocked) { openModal(() => setTechOpen(true)); return; }
@@ -372,7 +390,7 @@ export function MobileShell() {
                                     >
                                         <span className="m-card-ico">{locked ? '🔒' : cfg.icon}</span>
                                         <span className="m-card-name">{cfg.name}{count > 0 ? ' ×' + count : ''}</span>
-                                        <span className="m-card-meta">{meta}</span>
+                                        <span className="m-card-meta" style={!locked && shortMat ? { color: '#ff8a8a' } : undefined}>{meta}</span>
                                     </button>
                                 );
                             })}
@@ -459,6 +477,34 @@ export function MobileShell() {
                                     </div>
                                 </div>
                                 <div className="m-row-right"><b>×{bon.prod.toFixed(2)}</b></div>
+                            </div>
+
+                            <div className="m-row">
+                                <span className="m-row-ico">🎯</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Боезапас башен</div>
+                                    <div className="m-row-sub">
+                                        {towerCount > 0
+                                            ? 'Башен ' + towerCount + ' · расход 1 🎯 за выстрел'
+                                            : 'Башни не построены. Арсенал: сталь + уголь → 8 🎯'}
+                                    </div>
+                                </div>
+                                <div className="m-row-right">
+                                    <b style={{ color: ammoStock > 0 ? '#7ef0b2' : '#ff8a8a' }}>{ammoStock} 🎯</b>
+                                </div>
+                            </div>
+
+                            <div className="m-row">
+                                <span className="m-row-ico">📋</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Журнал версий · v{APP_VERSION}</div>
+                                    <div className="m-row-sub">Что нового и какие изменения были внесены</div>
+                                </div>
+                                <div className="m-row-right">
+                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setChangelogOpen(true); sfx.open(); }}>
+                                        Открыть
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="m-row">

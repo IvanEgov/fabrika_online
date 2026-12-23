@@ -1,14 +1,14 @@
-import { FUEL_GENERATORS, RENEWABLE_GENERATORS } from '../game/config';
-import { storedTotal } from '../game/storage';
 import { useEffect } from 'react';
 import { useGameStore } from '../state/store';
 import {
     BUILDINGS, RECIPES, ITEMS, BOOSTS, BOOST_TYPES, BUFFER_CAP, BOOST_SLOTS, ALL_ITEMS,
-    SCIENCE, AURA, TOWERS,
+    RENEWABLE_GENERATORS, FUEL_GENERATORS, SCIENCE, AURA, TOWERS,
 } from '../game/config';
 import { recipeText, speedOf, energyCost, yieldBonus } from '../game/economy';
-import { isStorage, slotsOf, storedSum, storedCap } from '../game/storage';
+import { isBuilt } from '../game/buildings';
+import { isStorage, slotsOf, storedSum, storedCap, storedTotal } from '../game/storage';
 import { computeBonuses, buildingRole, roleSummary, familySpeed } from '../game/bonuses';
+import { countItem } from '../state/inventory';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BoostType, ItemType } from '../game/types';
 
@@ -98,6 +98,7 @@ export function BuildingModal() {
             return Math.max(Math.abs(n.x - cx), Math.abs(n.y - cy)) <= tower.range;
         }).length
         : 0;
+    const ammoHave = tower ? countItem('ammo') : 0;
 
     return (
         <div className="modal-scrim" onClick={() => setInside(null)}>
@@ -113,21 +114,28 @@ export function BuildingModal() {
                     <button className="ctl" onClick={() => setInside(null)}>✕</button>
                 </div>
 
+                {!isBuilt(b) && (
+                    <div className="inside-foot" style={{ color: '#f6ad55' }}>
+                        🏗️ Строится · осталось {Math.max(0, Math.ceil((b.startedAt + b.buildMs - now) / 1000))}с
+                    </div>
+                )}
+
                 {gen && (
                     <>
                         <div className="tech-block-title">Энергосистема</div>
                         <div className="tech-costs">
                             <StatRow label="Ёмкость батареи" value={'⚡ +' + gen.cap} tone="#ffd700" />
-                            <StatRow label="Базовый реген" value={'+' + Math.round(gen.rate * 100) + '%'} tone="#7ef0b2" />
+                            <StatRow label="Вклад в реген" value={'+' + Math.round(gen.rate * 100) + '%'} tone="#7ef0b2" />
                             <StatRow label="Всего энергии сейчас" value={energy + ' / ' + bon.energyCap} />
-                            <StatRow label="Общий реген" value={'×' + bon.regen.toFixed(2)} tone="#63b3ed" />
                         </div>
-                        <div className="bar small"><div className="bar-fill energy" style={{ width: (bon.energyCap > 0 ? energy / bon.energyCap : 0) * 100 + '%' }} /></div>
+                        <div className="bar small">
+                            <div className="bar-fill energy" style={{ width: (bon.energyCap > 0 ? energy / bon.energyCap : 0) * 100 + '%' }} />
+                        </div>
                         {(() => {
                             const f = FUEL_GENERATORS[b.type];
-                            if (!f) return (
-                                <div className="inside-foot">♻️ Возобновляемый источник — работает всегда, топливо не требуется.</div>
-                            );
+                            if (!f) {
+                                return <div className="inside-foot">♻️ Возобновляемый источник — работает всегда, топливо не требуется.</div>;
+                            }
                             const next = b.nextFuelConsumeAt ?? 0;
                             const left = Math.max(0, Math.ceil((next - now) / 1000));
                             const stored = storedTotal(buildings);
@@ -186,14 +194,29 @@ export function BuildingModal() {
 
                 {tower && (
                     <>
-                        <div className="tech-block-title">Автодобыча</div>
+                        <div className="tech-block-title">Автодобыча и боезапас</div>
                         <div className="tech-costs">
                             <StatRow label="Радиус обстрела" value={tower.range + ' клеток'} tone="#9fd8ff" />
                             <StatRow label="Интервал выстрела" value={(tower.ms / Math.max(0.2, bon.towerSpeed) / 1000).toFixed(2) + ' с'} tone="#7ef0b2" />
                             <StatRow label="Урон за выстрел" value={String(tower.dmg)} tone="#ff8a8a" />
-                            <StatRow label="Узлов в радиусе сейчас" value={String(nodesInRange)} tone={nodesInRange > 0 ? '#7ef0b2' : '#5a6b82'} />
+                            <StatRow label="Узлов в радиусе" value={String(nodesInRange)} tone={nodesInRange > 0 ? '#7ef0b2' : '#5a6b82'} />
+                            <StatRow
+                                label="Патроны в наличии"
+                                value={ammoHave + ' 🎯'}
+                                tone={ammoHave >= tower.ammo ? '#7ef0b2' : '#ff8a8a'}
+                            />
+                            <StatRow label="Расход" value={tower.ammo + ' 🎯 за выстрел'} />
+                            <StatRow
+                                label="Хватит на выстрелов"
+                                value={String(Math.floor(ammoHave / Math.max(1, tower.ammo)))}
+                                tone={ammoHave > 0 ? '#9fd8ff' : '#ff8a8a'}
+                            />
                         </div>
-                        <div className="inside-foot">Башня сама бьёт ближайшие узлы и рассыпает ресурс — носильщики подберут.</div>
+                        <div className="inside-foot" style={{ color: ammoHave >= tower.ammo ? undefined : '#ff8a8a' }}>
+                            {ammoHave >= tower.ammo
+                                ? '🗼 Башня сама бьёт ближайшие узлы и рассыпает ресурс — носильщики подберут.'
+                                : '⛔ НЕТ ПАТРОНОВ. Построй 🎯 Арсенал: 1 🏗️ сталь + 1 ⚫ уголь → 8 🎯. Доставь их в рюкзак или на склад.'}
+                        </div>
                     </>
                 )}
 
@@ -205,7 +228,7 @@ export function BuildingModal() {
                     <>
                         <div className="inside-status">
                             <span>📦 Заполнение {storedSum(b)} / {storedCap(b, bon.slotCap)}</span>
-                            <span className="inside-mods">ячейка × {bon.slotCap} · ⚡+{cfg.w * cfg.h >= 9 ? 12 : 5}</span>
+                            <span className="inside-mods">ячейка × {bon.slotCap}</span>
                         </div>
                         <div className="bar"><div className="bar-fill store" style={{ width: (storedSum(b) / Math.max(1, storedCap(b, bon.slotCap))) * 100 + '%' }} /></div>
                         <div className="slot-grid" style={{ gridTemplateColumns: 'repeat(' + Math.min(3, Math.max(1, slots.length)) + ', 1fr)' }}>
@@ -242,7 +265,7 @@ export function BuildingModal() {
                                 </div>
                             ))}
                         </div>
-                        <div className="inside-foot">Лента, направленная В склад, кладёт груз · лента ОТ склада забирает его · носильщики разносят сырьё по цехам</div>
+                        <div className="inside-foot">Лента, направленная В склад, кладёт груз · лента ОТ склада забирает его · генераторы и башни берут отсюда топливо и патроны</div>
                     </>
                 )}
 

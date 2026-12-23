@@ -1,5 +1,7 @@
 import type { ItemType, ResourceType, BoostType, BuildingType, Recipe, Quest, RobotKind, SkillKey } from './types';
 
+export const APP_VERSION = '1.6.0';
+
 export const TILE_SIZE = 20;
 export const MAP_RADIUS = 32;
 export const MAX_RADIUS = 56;
@@ -131,8 +133,8 @@ export const AURA: Partial<Record<BuildingType, AuraEffect>> = {
     spaceport: { prod: 0.25, sell: 0.25, belt: 0.25, robot: 0.25 },
 };
 
-export const TOWERS: Partial<Record<BuildingType, { range: number; ms: number; dmg: number }>> = {
-    tower: { range: 5, ms: 2200, dmg: 1 },
+export const TOWERS: Partial<Record<BuildingType, { range: number; ms: number; dmg: number; ammo: number }>> = {
+    tower: { range: 5, ms: 2200, dmg: 1, ammo: 1 },
 };
 
 export const ROBOTS: Record<RobotKind, { name: string; icon: string; badge: string; color: number; basePrice: number; growth: number; max: number; speed: number; actMs: number; carry: number }> = {
@@ -147,16 +149,16 @@ export const ITEMS: Record<ItemType, { name: string; icon: string; color: number
     food: { name: 'Еда', icon: '🍎', color: 0xffa500, basePrice: 1 },
     water: { name: 'Вода', icon: '💧', color: 0x4169e1, basePrice: 1 },
     animal: { name: 'Животное', icon: '🐇', color: 0xdeb887, basePrice: 1 },
-    coal: { name: 'Уголь', icon: '🪨', color: 0x2d2d2d, basePrice: 1 },
+    coal: { name: 'Уголь', icon: '⚫', color: 0x2d2d2d, basePrice: 1 },
     uranium: { name: 'Уран', icon: '☢️', color: 0x48bb78, basePrice: 3 },
     oil: { name: 'Нефть', icon: '🛢️', color: 0x3d4450, basePrice: 1 },
-    plank: { name: 'Доски', icon: '🪵', color: 0xb07d47, basePrice: 9 },
+    plank: { name: 'Доски', icon: '🟫', color: 0xb07d47, basePrice: 9 },
     brick: { name: 'Кирпич', icon: '🧱', color: 0xd69e2e, basePrice: 10 },
     acid: { name: 'Кислота', icon: '⚗️', color: 0x9f7aea, basePrice: 14 },
     glass: { name: 'Стекло', icon: '🔷', color: 0x38b2ac, basePrice: 15 },
     fertilizer: { name: 'Удобрение', icon: '🌿', color: 0x68d391, basePrice: 13 },
     glue: { name: 'Клей', icon: '🩹', color: 0xf6ad55, basePrice: 55 },
-    frame: { name: 'Каркас', icon: '🪜', color: 0xa0aec0, basePrice: 35 },
+    frame: { name: 'Каркас', icon: '🔲', color: 0xa0aec0, basePrice: 35 },
     plastic: { name: 'Пластик', icon: '🧴', color: 0x4fd1c5, basePrice: 18 },
     ingot: { name: 'Слиток', icon: '🔩', color: 0xa0aec0, basePrice: 16 },
     steel: { name: 'Сталь', icon: '🏗️', color: 0xb8c4d0, basePrice: 40 },
@@ -202,7 +204,7 @@ export const BUILDINGS: Record<BuildingType, { name: string; icon: string; w: nu
     farm: { name: 'Ферма', icon: '🌾', w: 3, h: 3, price: 180, buildMs: 20000, color: 0x68d391 },
     well: { name: 'Колодец', icon: '🪣', w: 1, h: 1, price: 120, buildMs: 14000, color: 0x4299e1 },
     quarry: { name: 'Каменоломня', icon: '⛏️', w: 3, h: 3, price: 320, buildMs: 32000, color: 0x718096 },
-    coal_mine: { name: 'Угольная шахта', icon: '🪨', w: 3, h: 3, price: 420, buildMs: 40000, color: 0x2d2d2d },
+    coal_mine: { name: 'Угольная шахта', icon: '⚫', w: 3, h: 3, price: 420, buildMs: 40000, color: 0x2d2d2d },
     mine: { name: 'Шахта', icon: '🕳️', w: 3, h: 3, price: 620, buildMs: 55000, color: 0x4a5568 },
     uranium_mine: { name: 'Урановая шахта', icon: '☢️', w: 3, h: 3, price: 2800, buildMs: 200000, color: 0x48bb78 },
     oil_rig: { name: 'Нефтевышка', icon: '🛢️', w: 4, h: 4, price: 2000, buildMs: 130000, color: 0x2d3748 },
@@ -214,11 +216,11 @@ export const BUILDINGS: Record<BuildingType, { name: string; icon: string; w: nu
     bakery: { name: 'Бродильня', icon: '🍶', w: 2, h: 2, price: 340, buildMs: 30000, color: 0x9f7aea },
     smelter: { name: 'Плавильня', icon: '⚙️', w: 3, h: 3, price: 400, buildMs: 60000, color: 0xc05621 },
     glassworks: { name: 'Стекольня', icon: '🔷', w: 3, h: 3, price: 450, buildMs: 40000, color: 0x2c7a7b },
-    frame_shop: { name: 'Каркасная', icon: '🪜', w: 3, h: 3, price: 520, buildMs: 48000, color: 0xa0aec0 },
+    frame_shop: { name: 'Каркасная', icon: '🔲', w: 3, h: 3, price: 520, buildMs: 48000, color: 0xa0aec0 },
     workshop: { name: 'Мастерская', icon: '🛠️', w: 4, h: 4, price: 500, buildMs: 90000, color: 0x2b6cb0 },
     lab: { name: 'Лаборатория', icon: '⚗️', w: 3, h: 3, price: 800, buildMs: 60000, color: 0x553c9a },
     megafurnace: { name: 'Мега-печь', icon: '🏭', w: 3, h: 3, price: 1200, buildMs: 120000, color: 0x9b2c2c },
-    glue_factory: { name: 'Клееварня', icon: '🧴', w: 3, h: 3, price: 1400, buildMs: 110000, color: 0xf6ad55 },
+    glue_factory: { name: 'Клееварня', icon: '🩹', w: 3, h: 3, price: 1400, buildMs: 110000, color: 0xf6ad55 },
     chemical_plant: { name: 'Химзавод', icon: '🧪', w: 4, h: 4, price: 2400, buildMs: 160000, color: 0x38b2ac },
     steel_mill: { name: 'Сталелитейный', icon: '🏗️', w: 5, h: 5, price: 3000, buildMs: 200000, color: 0xa0aec0 },
     arsenal: { name: 'Арсенал', icon: '🎯', w: 3, h: 3, price: 1800, buildMs: 130000, color: 0xff8a8a },

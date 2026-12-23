@@ -12,6 +12,7 @@ import { ShopModal } from './components/ShopModal';
 import { AuthModal } from './components/AuthModal';
 import { Diagnostics } from './components/Diagnostics';
 import { MobileShell } from './components/MobileShell';
+import { ChangelogPanel } from './components/ChangelogPanel';
 import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 
 export default function App() {
@@ -41,6 +42,7 @@ export default function App() {
             <SkillsPanel />
             <TechTree />
             <ShopModal />
+            <ChangelogPanel />
             <AuthModal />
             <WelcomeCard />
             <VictoryModal />
