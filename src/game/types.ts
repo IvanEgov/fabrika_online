@@ -68,6 +68,7 @@ export type Tool =
     | { kind: 'build'; type: BuildingType }
     | { kind: 'belt' }
     | { kind: 'splitter' }
+    | { kind: 'tunnel' }
     | { kind: 'demolish' }
     | null;
 
@@ -82,6 +83,14 @@ export interface Splitter {
     filter: ItemType | null;
     outFilters: Record<Turn, ItemType | null>;
     priority: Turn[];
+}
+
+export interface Tunnel {
+    dir: Dir;
+    exit: Coord;
+    item: ItemType | null;
+    stuck: number;
+    filter: ItemType | null;
 }
 
 export interface StoreSlot { filter: ItemType | null; item: ItemType | null; n: number; }
@@ -111,7 +120,7 @@ export interface Recipe {
     in: Partial<Record<ItemType, number>>;
     out: Partial<Record<ItemType, number>>;
     ms: number;
-    energy: number;
+    power: number;
 }
 
 export interface Stats {
@@ -122,6 +131,7 @@ export interface Stats {
     stored: number;
     produced: Record<ItemType, number>;
     earned: number;
+    spentUpkeep: number;
     startedAt: number;
 }
 

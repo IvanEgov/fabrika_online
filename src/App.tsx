@@ -16,12 +16,14 @@ import { ChangelogPanel } from './components/ChangelogPanel';
 import { AuditPanel } from './components/AuditPanel';
 import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 import { sanitizeStore } from './state/sanitize';
+import { initAuthSync } from './state/authStore';
 
 export default function App() {
     const ref = useRef<Phaser.Game | null>(null);
 
     useEffect(() => {
         sanitizeStore();
+        initAuthSync();
         if (ref.current) return;
         ref.current = new Phaser.Game({
             type: Phaser.AUTO,

@@ -44,7 +44,6 @@ function cleanRecord(src: unknown, report: SanitizeReport, fallback: number): Re
     return out;
 }
 
-/** Удаляет из сейва всё, чего больше нет в игре (например, хлеб после замены кислотой). */
 export function sanitizeStore(): SanitizeReport {
     const report: SanitizeReport = {
         removedItemKeys: [], removedBuildings: 0, removedTechs: [],
@@ -98,8 +97,7 @@ export function sanitizeStore(): SanitizeReport {
         else report.removedTechs.push(String(t));
     }
     const researchRaw = s.research as Record<string, unknown> | null | undefined;
-    const research = researchRaw && typeof researchRaw.id === 'string' && TECH_BY_ID[researchRaw.id as never]
-        ? researchRaw : null;
+    const research = researchRaw && typeof researchRaw.id === 'string' && TECH_BY_ID[researchRaw.id as never] ? researchRaw : null;
     if (researchRaw && !research) report.removedTechs.push(String(researchRaw.id));
 
     const cleanFlow = (src: unknown): Record<string, Record<string, unknown>> => {
@@ -128,12 +126,14 @@ export function sanitizeStore(): SanitizeReport {
 
     useGameStore.setState({
         inventory, market, buildings, techs, research, skills,
-        belts: cleanFlow(s.belts), splitters: cleanFlow(s.splitters),
-        stats: { ...rawStats, produced },
-        money: num(s.money, 1000, report),
+        belts: cleanFlow(s.belts), splitters: cleanFlow(s.splitters), tunnels: cleanFlow(s.tunnels),
+        tunnelDraft: null,
+        stats: { ...rawStats, produced, spentUpkeep: num(rawStats.spentUpkeep, 0, report) },
+        money: num(s.money, 3000, report),
         xp: num(s.xp, 0, report),
         level: Math.max(1, num(s.level, 1, report)),
-        energy: num(s.energy, 10, report),
+        energy: num(s.energy, 30, report),
+        lastUpkeepAt: num(s.lastUpkeepAt, Date.now(), report),
     } as never);
 
     report.removedItemKeys = Array.from(new Set(report.removedItemKeys));

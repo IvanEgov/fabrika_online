@@ -1,15 +1,19 @@
 import type { Building, BuildingType, Skills, TechId } from './types';
 import {
     RENEWABLE_GENERATORS, FUEL_GENERATORS, SCIENCE, AURA, STORAGE, SLOT_CAP, ITEMS, TOWERS,
+    MAX_RADIUS, upkeepOf,
 } from './config';
 import { techEffects } from './techs';
 import { isBuilt } from './buildings';
+import { fmtW } from './power';
 
 export interface Bonuses {
-    prod: number; belt: number; robot: number; sell: number; regen: number; research: number;
-    energyCap: number; robotMax: number; carry: number; hpDelta: number; dropBonus: number;
-    income: number; buildDiscount: number; expandDiscount: number; slotCap: number; spread: number;
-    xp: number; questReward: number; energyCostMul: number; towerSpeed: number; hitMs: number;
+    prod: number; belt: number; robot: number; sell: number; research: number;
+    supplyMul: number; drawMul: number; batteryBonus: number;
+    robotMax: number; carry: number; hpDelta: number; dropBonus: number;
+    income: number; upkeep: number; buildDiscount: number; expandDiscount: number;
+    maxRadius: number; tunnelRange: number; slotCap: number; spread: number;
+    xp: number; questReward: number; towerSpeed: number; hitMs: number;
 }
 
 const FURNACE_FAMILY: BuildingType[] = ['furnace', 'megafurnace', 'charcoal_kiln', 'bakery'];
@@ -26,27 +30,21 @@ export function familySpeed(type: BuildingType, s: Skills): number {
 export function computeBonuses(buildings: Building[], techs: TechId[], skills: Skills, _now: number): Bonuses {
     const t = techEffects(techs);
 
-    let genCap = 0;
-    let genRate = 0;
     let science = 0;
-    let aProd = 0, aBelt = 0, aRobot = 0, aSell = 0, aRegen = 0, aRobotMax = 0, aIncome = 0;
-    let storageEnergy = 0;
+    let aProd = 0, aBelt = 0, aRobot = 0, aSell = 0, aSupply = 0, aDraw = 0, aRobotMax = 0, aIncome = 0;
+    let upkeep = 0;
 
     for (const b of buildings) {
         if (!isBuilt(b)) continue;
-        const r = RENEWABLE_GENERATORS[b.type];
-        if (r) { genCap += r.cap; genRate += r.rate; }
-        const f = FUEL_GENERATORS[b.type];
-        if (f) { genCap += f.cap; genRate += f.rate; }
+        upkeep += upkeepOf(b.type);
         const sc = SCIENCE[b.type];
         if (sc) science += sc;
         const au = AURA[b.type];
         if (au) {
             aProd += au.prod ?? 0; aBelt += au.belt ?? 0; aRobot += au.robot ?? 0;
-            aSell += au.sell ?? 0; aRegen += au.regen ?? 0; aRobotMax += au.robotMax ?? 0; aIncome += au.income ?? 0;
+            aSell += au.sell ?? 0; aSupply += au.supply ?? 0; aDraw += au.draw ?? 0;
+            aRobotMax += au.robotMax ?? 0; aIncome += au.income ?? 0;
         }
-        const st = STORAGE[b.type];
-        if (st) storageEnergy += st.energy;
     }
 
     const craft = 1 + (skills.craft_speed ?? 0) * 0.05 + (skills.auto_boost ?? 0) * 0.05 + (skills.overclock ?? 0) * 0.06;
@@ -61,21 +59,24 @@ export function computeBonuses(buildings: Building[], techs: TechId[], skills: S
         belt: t.beltSpeed * beltS * (1 + aBelt),
         robot: t.robotSpeed * robotS * (1 + aRobot),
         sell: t.sellMul * sellS * (1 + aSell),
-        regen: t.energyRegenMul * (1 + genRate + aRegen),
         research: t.researchSpeed * researchS * (1 + science),
-        energyCap: 10 + t.maxEnergyBonus + storageEnergy + genCap,
+        supplyMul: t.supplyMul * (1 + aSupply),
+        drawMul: Math.max(0.3, t.drawMul * (1 + aDraw) * (1 - (skills.energy_eff ?? 0) * 0.03)),
+        batteryBonus: t.batteryBonus,
         robotMax: t.robotMaxBonus + aRobotMax + Math.floor((skills.robot_count ?? 0) / 3) + (skills.guard_robots ?? 0),
         carry: t.carryBonus + Math.floor((skills.carry_capacity ?? 0) / 2),
         hpDelta: t.hpDelta,
         dropBonus: t.dropBonus + Math.floor((skills.yield_boost ?? 0) / 3) + Math.floor((skills.trap_master ?? 0) / 4),
         income: t.income + aIncome + (skills.investment ?? 0),
+        upkeep,
         buildDiscount: Math.min(0.65, t.buildDiscount + (skills.blueprint ?? 0) * 0.03 + (skills.wall_master ?? 0) * 0.04),
         expandDiscount: Math.min(0.65, t.expandDiscount + (skills.island_tycoon ?? 0) * 0.05),
+        maxRadius: MAX_RADIUS + t.maxRadiusBonus,
+        tunnelRange: t.tunnelRange,
         slotCap: SLOT_CAP + t.slotBonus + (skills.storage_eff ?? 0) * 10,
         spread: Math.max(1.05, t.spread - (skills.haggle ?? 0) * 0.015 - (skills.bulk_buy ?? 0) * 0.01),
         xp: 1 + (skills.xp_boost ?? 0) * 0.1,
         questReward: 1 + (skills.quest_reward ?? 0) * 0.1,
-        energyCostMul: Math.max(0.4, 1 - (skills.energy_eff ?? 0) * 0.03),
         towerSpeed: 1 + (skills.defense ?? 0) * 0.08 + (skills.alertness ?? 0) * 0.06,
         hitMs: Math.max(180, 480 * (1 - (skills.mining_speed ?? 0) * 0.06)),
     };
@@ -85,7 +86,7 @@ export function buildingRole(type: BuildingType): string {
     if (RENEWABLE_GENERATORS[type]) return 'Возобновляемый генератор';
     if (FUEL_GENERATORS[type]) return 'Топливный генератор';
     if (SCIENCE[type]) return 'Наука';
-    if (STORAGE[type]) return 'Хранилище';
+    if (STORAGE[type]) return 'Хранилище и батарея';
     if (TOWERS[type]) return 'Автодобыча';
     if (AURA[type]) return 'Аура';
     if (type === 'wall') return 'Преграда';
@@ -94,13 +95,13 @@ export function buildingRole(type: BuildingType): string {
 
 export function roleSummary(type: BuildingType, slotCap: number): string {
     const r = RENEWABLE_GENERATORS[type];
-    if (r) return '⚡+' + r.cap + ' ёмкость · реген +' + Math.round(r.rate * 100) + '% · без топлива';
+    if (r) return '⚡ +' + fmtW(r.watts) + ' · без топлива';
     const f = FUEL_GENERATORS[type];
-    if (f) return '⚡+' + f.cap + ' ёмкость · реген +' + Math.round(f.rate * 100) + '% · ' + f.amount + ITEMS[f.fuel].icon + '/' + (f.intervalMs / 1000) + 'с';
+    if (f) return '⚡ +' + fmtW(f.watts) + ' · ' + f.amount + ITEMS[f.fuel].icon + '/' + (f.intervalMs / 1000) + 'с';
     const sc = SCIENCE[type];
     if (sc) return '🔬 исследования +' + Math.round(sc * 100) + '%';
     const st = STORAGE[type];
-    if (st) return st.slots + ' ячеек × ' + slotCap + ' · ⚡+' + st.energy;
+    if (st) return st.slots + ' ячеек × ' + slotCap + ' · 🔋+' + st.battery + ' Вт·ч';
     const tw = TOWERS[type];
     if (tw) return '🗼 радиус ' + tw.range + ' · ' + tw.ammo + '🎯 за выстрел';
     const au = AURA[type];
@@ -110,7 +111,8 @@ export function roleSummary(type: BuildingType, slotCap: number): string {
         if (au.belt) parts.push('ленты +' + Math.round(au.belt * 100) + '%');
         if (au.robot) parts.push('роботы +' + Math.round(au.robot * 100) + '%');
         if (au.sell) parts.push('выручка +' + Math.round(au.sell * 100) + '%');
-        if (au.regen) parts.push('реген +' + Math.round(au.regen * 100) + '%');
+        if (au.supply) parts.push('мощность +' + Math.round(au.supply * 100) + '%');
+        if (au.draw) parts.push('потребление ' + Math.round(au.draw * 100) + '%');
         if (au.robotMax) parts.push('+' + au.robotMax + ' робота');
         if (au.income) parts.push('+' + au.income + ' 💰/мин');
         return parts.join(' · ');

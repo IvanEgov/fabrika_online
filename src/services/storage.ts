@@ -14,28 +14,25 @@ export interface SaveMeta {
 }
 
 const COLLECTION = 'saves';
-
 type Plain = Record<string, unknown>;
 
 function sanitize(value: unknown): unknown {
-    if (value === undefined) return null;
-    if (value === null) return null;
+    if (value === undefined || value === null) return null;
     if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
     if (typeof value !== 'object') return value;
     if (Array.isArray(value)) return value.map(sanitize);
     const out: Plain = {};
     for (const key of Object.keys(value as Plain)) {
         const v = (value as Plain)[key];
-        if (v === undefined) continue;
-        if (typeof v === 'function') continue;
+        if (v === undefined || typeof v === 'function') continue;
         out[key] = sanitize(v);
     }
     return out;
 }
 
 const FIELDS = [
-    'money', 'inventory', 'buildings', 'belts', 'splitters', 'beltPhase', 'beltDir',
-    'islandRadius', 'skills', 'skillPoints', 'techs', 'research', 'lastIncomeAt',
+    'money', 'inventory', 'buildings', 'belts', 'splitters', 'tunnels', 'beltPhase', 'beltDir',
+    'islandRadius', 'skills', 'skillPoints', 'techs', 'research', 'lastIncomeAt', 'lastUpkeepAt',
     'nodes', 'drops', 'robots', 'playerCell', 'nextSpawnAt', 'energy', 'lastEnergyAt',
     'market', 'xp', 'level', 'lastTickAt', 'questIndex', 'stats',
     'tutorialSeen', 'victorySeen', 'mode', 'muted', 'speed',
@@ -43,8 +40,9 @@ const FIELDS = [
 
 export async function saveGame(userId: string, slot = 'main'): Promise<void> {
     const { useGameStore } = await import('../state/store');
+    const { useAuthStore } = await import('../state/authStore');
     const state = useGameStore.getState() as unknown as Plain;
-    const payload: Plain = { userId, slot };
+    const payload: Plain = { userId, slot, playerName: useAuthStore.getState().name };
     for (const f of FIELDS) payload[f] = state[f];
     const data = sanitize(payload) as Plain;
     data.updatedAt = serverTimestamp();
@@ -56,15 +54,14 @@ export async function loadGame(userId: string, slot = 'main'): Promise<boolean> 
     if (!snap.exists()) return false;
     const data: DocumentData = snap.data();
     const { useGameStore } = await import('../state/store');
+    const { sanitizeStore } = await import('../state/sanitize');
     const patch: Plain = {};
     for (const f of FIELDS) {
         if (data[f] !== undefined && data[f] !== null) patch[f] = data[f];
     }
     const cur = useGameStore.getState();
-    useGameStore.setState({
-        ...(patch as object),
-        worldKey: cur.worldKey + 1,
-    });
+    useGameStore.setState({ ...(patch as object), worldKey: cur.worldKey + 1 });
+    sanitizeStore();
     return true;
 }
 
@@ -81,7 +78,7 @@ export async function listSaves(userId: string): Promise<SaveMeta[]> {
         const ts = v.updatedAt as { toDate?: () => Date } | undefined;
         return {
             id: d.id,
-            name: String(v.slot ?? 'main'),
+            name: String(v.playerName ?? v.slot ?? 'main'),
             level: Number(v.level ?? 1),
             money: Number(v.money ?? 0),
             islandRadius: Number(v.islandRadius ?? 32),

@@ -1,216 +1,176 @@
-import { storedTotal } from '../game/storage';
-import { extraCost, extraCostLabel } from '../game/buildingCosts';
 import { useState } from 'react';
 import { useGameStore } from '../state/store';
-import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, SLOT_CAP } from '../game/config';
+import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, TUNNEL } from '../game/config';
 import { recipeText, robotPrice } from '../game/economy';
-import { isStorage, slotCount, storageEnergy } from '../game/storage';
-import { techEffects, buildingTech, TECH_BY_ID } from '../game/techs';
-import { BUILDING_CATEGORIES, BUILDING_CATEGORY_MAP, type BuildingCategory } from '../game/buildingCategories';
+import { isStorage, slotCount, storedTotal } from '../game/storage';
+import { computeBonuses } from '../game/bonuses';
+import { extraCost } from '../game/buildingCosts';
+import { buildingTech, TECH_BY_ID } from '../game/techs';
+import { BUILDING_CATEGORIES, BUILDING_CATEGORY_MAP } from '../game/buildingCategories';
+import type { BuildingCategory } from '../game/buildingCategories';
 import { DIR_ARROW } from '../game/grid';
+import { fmtW } from '../game/power';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BuildingType, ItemType, RobotKind } from '../game/types';
+import './ui-extras.css';
+
+const ORDER: BuildingCategory[] = ['extract', 'production', 'storage', 'energy', 'science', 'defense', 'decor', 'special'];
 
 export function BuildPanel() {
+    const [collapsed, setCollapsed] = useState(false);
+    const [cat, setCat] = useState<BuildingCategory>('extract');
+
     const money = useGameStore((s) => s.money);
     const level = useGameStore((s) => s.level);
-    const techs = useGameStore((s) => s.techs);
     const tool = useGameStore((s) => s.tool);
-    const setTool = useGameStore((s) => s.setTool);
-    const buildings = useGameStore((s) => s.buildings);
-    const belts = useGameStore((s) => s.belts);
-    const splitters = useGameStore((s) => s.splitters);
     const beltDir = useGameStore((s) => s.beltDir);
-    const rotateBelt = useGameStore((s) => s.rotateBelt);
-    const robots = useGameStore((s) => s.robots);
-    const buyRobot = useGameStore((s) => s.buyRobot);
-    const setTechOpen = useGameStore((s) => s.setTechOpen);
+    const buildings = useGameStore((s) => s.buildings);
     const inventory = useGameStore((s) => s.inventory);
-    const [activeCat, setActiveCat] = useState<BuildingCategory>('production');
-    const [expanded, setExpanded] = useState(true);
+    const robots = useGameStore((s) => s.robots);
+    const techs = useGameStore((s) => s.techs);
+    const skills = useGameStore((s) => s.skills);
+    const tunnels = useGameStore((s) => s.tunnels);
+    const tunnelDraft = useGameStore((s) => s.tunnelDraft);
+    const setTool = useGameStore((s) => s.setTool);
+    const rotateBelt = useGameStore((s) => s.rotateBelt);
+    const buyRobot = useGameStore((s) => s.buyRobot);
 
-    const kinds: RobotKind[] = ['breaker', 'hauler'];
-    const flowLocked = level < BELT.unlockLevel;
-    const beltCount = Object.keys(belts).length;
-    const splitCount = Object.keys(splitters).length;
-    const eff = techEffects(techs);
-
-    const catBuildings = (Object.keys(BUILDINGS) as BuildingType[]).filter(
-        (t) => BUILDING_CATEGORY_MAP[t] === activeCat
-    );
+    const bon = computeBonuses(buildings, techs, skills, Date.now());
+    const stored = storedTotal(buildings);
+    const have = (it: ItemType) => (inventory[it] ?? 0) + (stored[it] ?? 0);
+    const list = (Object.keys(BUILDINGS) as BuildingType[]).filter((t) => BUILDING_CATEGORY_MAP[t] === cat);
+    const tunnelUnlocked = techs.includes('mechanics');
 
     return (
-        <div className={'build-panel-wrap' + (expanded ? '' : ' collapsed')}>
-            {/* Кнопка сворачивания */}
-            <button className="build-toggle" onClick={() => setExpanded(!expanded)}>
-                {expanded ? '▼ Скрыть строительство' : '▲ Показать строительство'}
+        <div className={'build-panel-wrap' + (collapsed ? ' collapsed' : '')}>
+            <button className="build-toggle" onClick={() => { unlockAudio(); setCollapsed(!collapsed); sfx.rotate(); }}>
+                {collapsed ? '▲ Стройка' : '▼ Скрыть'}
             </button>
 
-            {expanded && (
-                <>
-                    {/* Вкладки категорий */}
-                    <div className="build-categories">
-                        {(Object.keys(BUILDING_CATEGORIES) as BuildingCategory[]).map((cat) => {
-                            const meta = BUILDING_CATEGORIES[cat];
-                            const count = buildings.filter((b) => BUILDING_CATEGORY_MAP[b.type] === cat).length;
-                            return (
-                                <button
-                                    key={cat}
-                                    className={'build-cat-btn' + (activeCat === cat ? ' active' : '')}
-                                    style={activeCat === cat ? { borderColor: meta.color, color: meta.color } : undefined}
-                                    title={meta.name}
-                                    onClick={() => { unlockAudio(); setActiveCat(cat); sfx.rotate(); }}
-                                >
-                                    {meta.icon}
-                                    {count > 0 && <span className="build-cat-count">{count}</span>}
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    {/* Здания выбранной категории */}
-                    <div className="build-panel">
-                        {catBuildings.map((t) => {
-                            const cfg = BUILDINGS[t];
-                            const r = RECIPES[t];
-                            const needTech = buildingTech(t);
-                            const techLocked = !!needTech && !techs.includes(needTech);
-                            const lvlLocked = !!cfg.unlockLevel && level < cfg.unlockLevel;
-                            const locked = techLocked || lvlLocked;
-                            const afford = money >= cfg.price;
-                            const active = tool?.kind === 'build' && tool.type === t;
-                            const count = buildings.filter((b) => b.type === t).length;
-                            const store = isStorage(t);
-                            const lockText = techLocked && needTech ? 'технология «' + TECH_BY_ID[needTech].name + '»' : 'ур. ' + cfg.unlockLevel;
-                            const catMeta = BUILDING_CATEGORIES[BUILDING_CATEGORY_MAP[t]];
-                            return (
-                                <button
-                                    key={t}
-                                    className={'build-btn' + (active ? ' active' : '') + (locked ? ' locked' : '') + (store ? ' store' : '')}
-                                    disabled={(!afford && !active) || locked}
-                                    style={active ? { borderColor: catMeta.color } : undefined}
-                                    title={locked ? 'Откроется: ' + lockText : store ? slotCount(t) + ' ячеек × ' + SLOT_CAP + ' шт · ⚡+' + storageEnergy(t) : r ? recipeText(r) : cfg.name}
-                                    onClick={() => {
-                                        unlockAudio();
-                                        if (techLocked) { setTechOpen(true); sfx.open(); return; }
-                                        setTool(active ? null : { kind: 'build', type: t });
-                                    }}
-                                >
-                                    <div className="build-name">{locked ? '🔒' : cfg.icon} {cfg.name}{count > 0 ? <span className="build-count">×{count}</span> : null}</div>
-                                    <div className="build-meta">
-                                        {locked ? lockText : store ? slotCount(t) + '×' + SLOT_CAP + ' · 💰' + cfg.price : cfg.w + '×' + cfg.h + ' · 💰' + cfg.price}
-                                    </div>
-                                    {!locked && (() => {
-                                        const ec = extraCost(t);
-                                        if (!ec.frame && !ec.glue && !ec.tools) return null;
-
-                                        const stored = storedTotal(buildings);
-                                        const have = (it: ItemType) => (inventory[it] ?? 0) + (stored[it] ?? 0);
-
-                                        const parts: React.ReactNode[] = [];
-                                        if (ec.frame) parts.push(
-                                            <span key="f" style={{ color: have('frame') >= ec.frame ? '#7ef0b2' : '#ff8a8a' }}>
-                                                {ec.frame}🔲
-                                            </span>,
-                                        );
-                                        if (ec.glue) parts.push(
-                                            <span key="g" style={{ color: have('glue') >= ec.glue ? '#7ef0b2' : '#ff8a8a' }}>
-                                                {ec.glue}🩹
-                                            </span>,
-                                        );
-                                        if (ec.tools) parts.push(
-                                            <span key="t" style={{ color: have('tools') >= ec.tools ? '#7ef0b2' : '#ff8a8a' }}>
-                                                {ec.tools}🛠️
-                                            </span>,
-                                        );
-
-                                        return (
-                                            <div className="build-meta" style={{ display: 'flex', gap: 6, justifyContent: 'center', marginTop: 2 }}>
-                                                {parts}
-                                            </div>
-                                        );
-                                    })()}
-                                </button>
-                            );
-                        })}
-
-                        {/* Ленты и тройники — только в категории "Производство" */}
-                        {activeCat === 'production' && (
-                            <>
-                                <span className="build-sep" />
-                                <button
-                                    className={'build-btn belt' + (tool?.kind === 'belt' ? ' active' : '') + (flowLocked ? ' locked' : '')}
-                                    disabled={flowLocked || (money < BELT.price && tool?.kind !== 'belt')}
-                                    title={flowLocked ? 'Откроется на уровне ' + BELT.unlockLevel : 'Тяни мышкой — лента прокладывается по пути. F — поворот.'}
-                                    onClick={() => { unlockAudio(); setTool(tool?.kind === 'belt' ? null : { kind: 'belt' }); }}
-                                >
-                                    <div className="build-name">🔗 Лента{beltCount > 0 ? <span className="build-count">×{beltCount}</span> : null}</div>
-                                    <div className="build-meta">{flowLocked ? 'ур. ' + BELT.unlockLevel : '💰' + BELT.price + ' · ' + DIR_ARROW[beltDir]}</div>
-                                </button>
-
-                                <button
-                                    className={'build-btn splitter' + (tool?.kind === 'splitter' ? ' active' : '') + (flowLocked ? ' locked' : '')}
-                                    disabled={flowLocked || (money < SPLITTER.price && tool?.kind !== 'splitter')}
-                                    title={flowLocked ? 'Откроется на уровне ' + SPLITTER.unlockLevel : 'Тройник: один вход, три выхода с фильтрами.'}
-                                    onClick={() => { unlockAudio(); setTool(tool?.kind === 'splitter' ? null : { kind: 'splitter' }); }}
-                                >
-                                    <div className="build-name">🔀 Тройник{splitCount > 0 ? <span className="build-count">×{splitCount}</span> : null}</div>
-                                    <div className="build-meta">{flowLocked ? 'ур. ' + SPLITTER.unlockLevel : '💰' + SPLITTER.price + ' · ' + DIR_ARROW[beltDir]}</div>
-                                </button>
-
-                                {(tool?.kind === 'belt' || tool?.kind === 'splitter') && (
-                                    <button className="build-btn rotate" onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }} title="Повернуть (F)">
-                                        <div className="build-name">{DIR_ARROW[beltDir]} Поворот</div>
-                                        <div className="build-meta">клавиша F</div>
-                                    </button>
-                                )}
-                            </>
-                        )}
-
-                        {/* Снос — всегда виден */}
-                        <button
-                            className={'build-btn demolish' + (tool?.kind === 'demolish' ? ' active' : '')}
-                            title="Снести ленту, тройник или здание (X)"
-                            onClick={() => { unlockAudio(); setTool(tool?.kind === 'demolish' ? null : { kind: 'demolish' }); }}
-                        >
-                            <div className="build-name">🗑 Снос</div>
-                            <div className="build-meta">возврат 50%</div>
+            <div className="build-categories">
+                {ORDER.map((c) => {
+                    const meta = BUILDING_CATEGORIES[c];
+                    const count = buildings.filter((b) => BUILDING_CATEGORY_MAP[b.type] === c).length;
+                    return (
+                        <button key={c} className={'build-cat-btn' + (cat === c ? ' active' : '')}
+                            style={cat === c ? { borderColor: meta.color } : undefined}
+                            title={meta.name}
+                            onClick={() => { unlockAudio(); setCat(c); sfx.rotate(); }}>
+                            {meta.icon}
+                            {count > 0 && <span className="build-cat-count">{count}</span>}
                         </button>
+                    );
+                })}
+            </div>
 
-                        {/* Роботы — в категории "Логистика" или всегда */}
-                        {(activeCat === 'production') && (
-                            <>
-                                <span className="build-sep" />
-                                {kinds.map((k) => {
-                                    const cfg = ROBOTS[k];
-                                    const count = robots.filter((r) => r.kind === k).length;
-                                    const max = count >= cfg.max + eff.robotMaxBonus;
-                                    const price = robotPrice(k, count);
-                                    return (
-                                        <button
-                                            key={k}
-                                            className={'build-btn robot ' + k}
-                                            disabled={max || money < price}
-                                            title={k === 'breaker' ? 'Ломает узлы' : 'Носит ресурсы'}
-                                            onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}
-                                        >
-                                            <div className="build-name">{cfg.badge} {cfg.name}{count > 0 ? <span className="build-count">×{count}</span> : null}</div>
-                                            <div className="build-meta">{max ? 'МАКС ' + (cfg.max + eff.robotMaxBonus) : '💰' + price}</div>
-                                        </button>
-                                    );
-                                })}
-                            </>
-                        )}
+            <div className="build-panel">
+                <button className={'build-btn belt' + (tool?.kind === 'belt' ? ' active' : '')}
+                    disabled={level < BELT.unlockLevel || money < BELT.price}
+                    onClick={() => { unlockAudio(); setTool(tool?.kind === 'belt' ? null : { kind: 'belt' }); sfx.rotate(); }}>
+                    <div className="build-name">🔗 Лента</div>
+                    <div className="build-meta">{level < BELT.unlockLevel ? 'ур. ' + BELT.unlockLevel : BELT.price + '💰 · ' + DIR_ARROW[beltDir]}</div>
+                </button>
 
-                        {tool && (
-                            <div className="build-hint">
-                                {tool.kind === 'belt' ? 'Тяни ЛКМ — прокладка' : tool.kind === 'splitter' ? 'ЛКМ — поставить тройник' : tool.kind === 'demolish' ? 'ЛКМ — снести' : 'ЛКМ — поставить'}
-                                <br />ПКМ / Esc — отмена
+                <button className={'build-btn splitter' + (tool?.kind === 'splitter' ? ' active' : '')}
+                    disabled={level < SPLITTER.unlockLevel || money < SPLITTER.price}
+                    onClick={() => { unlockAudio(); setTool(tool?.kind === 'splitter' ? null : { kind: 'splitter' }); sfx.rotate(); }}>
+                    <div className="build-name">🔀 Тройник</div>
+                    <div className="build-meta">{level < SPLITTER.unlockLevel ? 'ур. ' + SPLITTER.unlockLevel : SPLITTER.price + '💰'}</div>
+                </button>
+
+                <button className={'build-btn splitter' + (tool?.kind === 'tunnel' ? ' active' : '')}
+                    disabled={!tunnelUnlocked || money < TUNNEL.price}
+                    title="Подземный тоннель: проходит под зданиями и лентами"
+                    onClick={() => { unlockAudio(); setTool(tool?.kind === 'tunnel' ? null : { kind: 'tunnel' }); sfx.rotate(); }}>
+                    <div className="build-name">🕳️ Тоннель</div>
+                    <div className="build-meta">{tunnelUnlocked ? TUNNEL.price + '💰 · ' + bon.tunnelRange + ' кл.' : '🔬 Механика'}</div>
+                </button>
+
+                <button className="build-btn rotate" onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }}>
+                    <div className="build-name">{DIR_ARROW[beltDir]} Поворот</div>
+                    <div className="build-meta">F</div>
+                </button>
+
+                <button className={'build-btn demolish' + (tool?.kind === 'demolish' ? ' active' : '')}
+                    onClick={() => { unlockAudio(); setTool(tool?.kind === 'demolish' ? null : { kind: 'demolish' }); sfx.rotate(); }}>
+                    <div className="build-name">🗑 Снос</div>
+                    <div className="build-meta">X · возврат 50%</div>
+                </button>
+
+                <div className="build-sep" />
+
+                {list.map((t) => {
+                    const cfg = BUILDINGS[t];
+                    const r = RECIPES[t];
+                    const gate = buildingTech(t);
+                    const techLocked = !!gate && !techs.includes(gate);
+                    const lvlLocked = !!cfg.unlockLevel && level < cfg.unlockLevel;
+                    const locked = techLocked || lvlLocked;
+                    const price = Math.round(cfg.price * (1 - bon.buildDiscount));
+                    const active = tool?.kind === 'build' && tool.type === t;
+                    const count = buildings.filter((b) => b.type === t).length;
+                    const ec = extraCost(t);
+                    const short = have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
+                    const lockText = techLocked && gate ? '🔬 ' + TECH_BY_ID[gate].name : 'ур. ' + cfg.unlockLevel;
+                    const outIcons = r ? (Object.keys(r.out) as ItemType[]).map((k) => k).join('') : '';
+                    return (
+                        <button key={t}
+                            className={'build-btn' + (active ? ' active' : '') + (locked ? ' locked' : '') + (isStorage(t) ? ' store' : '')}
+                            disabled={locked || (!active && (money < price || short))}
+                            title={r ? recipeText(r) : cfg.name}
+                            onClick={() => {
+                                unlockAudio();
+                                if (techLocked) { useGameStore.getState().setTechOpen(true); sfx.open(); return; }
+                                setTool(active ? null : { kind: 'build', type: t });
+                                sfx.rotate();
+                            }}>
+                            <div className="build-name">
+                                {locked ? '🔒' : cfg.icon} {cfg.name}
+                                {count > 0 && <span className="build-count">×{count}</span>}
                             </div>
-                        )}
+                            <div className="build-meta">
+                                {locked ? lockText
+                                    : isStorage(t) ? slotCount(t) + '×' + bon.slotCap + ' · ' + price + '💰'
+                                        : price + '💰 · ' + cfg.w + '×' + cfg.h + (r ? ' · ' + fmtW(r.power) : '')}
+                            </div>
+                            {!locked && (ec.frame > 0 || ec.glue > 0 || ec.tools > 0) && (
+                                <div className="build-meta" style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                                    {ec.frame > 0 && <span style={{ color: have('frame') >= ec.frame ? '#7ef0b2' : '#ff8a8a' }}>{ec.frame}🔲</span>}
+                                    {ec.glue > 0 && <span style={{ color: have('glue') >= ec.glue ? '#7ef0b2' : '#ff8a8a' }}>{ec.glue}🩹</span>}
+                                    {ec.tools > 0 && <span style={{ color: have('tools') >= ec.tools ? '#7ef0b2' : '#ff8a8a' }}>{ec.tools}🛠️</span>}
+                                </div>
+                            )}
+                            {!locked && outIcons && <div className="build-meta">→ {outIcons}</div>}
+                        </button>
+                    );
+                })}
+
+                <div className="build-sep" />
+
+                {(['breaker', 'hauler'] as RobotKind[]).map((k) => {
+                    const cfg = ROBOTS[k];
+                    const count = robots.filter((r) => r.kind === k).length;
+                    const max = count >= cfg.max + bon.robotMax;
+                    const price = robotPrice(k, count);
+                    return (
+                        <button key={k} className={'build-btn robot ' + k} disabled={max || money < price}
+                            onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}>
+                            <div className="build-name">{cfg.badge} {cfg.name}{count > 0 ? ' ×' + count : ''}</div>
+                            <div className="build-meta">{max ? 'МАКСИМУМ' : price + ' 💰'}</div>
+                        </button>
+                    );
+                })}
+
+                {tool?.kind === 'tunnel' && (
+                    <div className="tun-hint">
+                        {tunnelDraft
+                            ? 'Вход отмечен. Кликни конец тоннеля по прямой в пределах ' + bon.tunnelRange + ' клеток.'
+                            : 'Кликни вход тоннеля, затем выход — по прямой до ' + bon.tunnelRange + ' клеток. Проходит под зданиями и лентами.'}
+                        {' '}Тоннелей: {Object.keys(tunnels).length}
                     </div>
-                </>
-            )}
+                )}
+                {tool?.kind === 'build' && <div className="build-hint">ЛКМ — поставить · ПКМ или Esc — отмена</div>}
+            </div>
         </div>
     );
 }

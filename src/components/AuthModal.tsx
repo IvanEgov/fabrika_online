@@ -1,157 +1,113 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuthStore } from '../state/authStore';
-import { login, register, loginWithGoogle, resetPassword } from '../services/auth';
+import { register, login, loginGoogle, resetPassword } from '../services/auth';
 import { unlockAudio, sfx } from '../game/sound';
 
+type Tab = 'login' | 'register';
+
+function message(e: unknown): string {
+    const code = (e as { code?: string })?.code ?? '';
+    const map: Record<string, string> = {
+        'auth/invalid-email': 'Неверный формат почты',
+        'auth/user-not-found': 'Пользователь не найден',
+        'auth/wrong-password': 'Неверный пароль',
+        'auth/invalid-credential': 'Неверная почта или пароль',
+        'auth/email-already-in-use': 'Почта уже зарегистрирована',
+        'auth/weak-password': 'Пароль слишком короткий — минимум 6 символов',
+        'auth/popup-closed-by-user': 'Окно входа закрыто',
+        'auth/unauthorized-domain': 'Домен не разрешён в Firebase',
+        'auth/operation-not-allowed': 'Способ входа отключён в Firebase',
+        'auth/network-request-failed': 'Нет соединения с сетью',
+    };
+    return map[code] ?? (e instanceof Error ? e.message : String(e));
+}
+
 export function AuthModal() {
-    const user = useAuthStore((s) => s.user);
-    const modalOpen = useAuthStore((s) => s.modalOpen);
-    const setModalOpen = useAuthStore((s) => s.setModalOpen);
-
-    const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
+    const open = useAuthStore((s) => s.modalOpen);
+    const setOpen = useAuthStore((s) => s.setModalOpen);
+    const [tab, setTab] = useState<Tab>('login');
+    const [name, setName] = useState('');
     const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [error, setError] = useState('');
-    const [loading, setLoading] = useState(false);
-    const [success, setSuccess] = useState('');
+    const [pass, setPass] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState('');
+    const [ok, setOk] = useState('');
 
-    if (user || !modalOpen) return null;
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [open, setOpen]);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError('');
-        setSuccess('');
-        setLoading(true);
+    if (!open) return null;
 
+    const submit = async () => {
+        setErr(''); setOk(''); setBusy(true);
         try {
-            if (mode === 'login') {
-                await login(email, password);
-                sfx.quest();
-                setModalOpen(false);
-            } else if (mode === 'register') {
-                await register(email, password);
-                sfx.level();
-                setModalOpen(false);
-            } else if (mode === 'reset') {
-                await resetPassword(email);
-                setSuccess('Письмо для сброса пароля отправлено!');
+            if (tab === 'register') {
+                if (name.trim().length < 2) { setErr('Введите имя игрока — минимум 2 символа'); setBusy(false); return; }
+                await register(email.trim(), pass, name);
+            } else {
+                await login(email.trim(), pass);
             }
-        } catch (err: any) {
-            setError(getAuthError(err.code));
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleGoogle = async () => {
-        setError('');
-        setLoading(true);
-        try {
-            await loginWithGoogle();
             sfx.quest();
-            setModalOpen(false);
-        } catch (err: any) {
-            setError(getAuthError(err.code));
-        } finally {
-            setLoading(false);
+            setOpen(false);
+        } catch (e: unknown) {
+            setErr(message(e));
+            sfx.error();
         }
+        setBusy(false);
     };
 
-    const getAuthError = (code: string): string => {
-        const errors: Record<string, string> = {
-            'auth/user-not-found': 'Пользователь не найден',
-            'auth/wrong-password': 'Неверный пароль',
-            'auth/email-already-in-use': 'Email уже зарегистрирован',
-            'auth/weak-password': 'Пароль слишком слабый (минимум 6 символов)',
-            'auth/invalid-email': 'Некорректный email',
-            'auth/too-many-requests': 'Слишком много попыток, подождите',
-            'auth/popup-closed-by-user': 'Окно входа было закрыто',
-        };
-        return errors[code] || 'Произошла ошибка: ' + code;
+    const google = async () => {
+        setErr(''); setBusy(true);
+        try { await loginGoogle(); sfx.quest(); setOpen(false); }
+        catch (e: unknown) { setErr(message(e)); sfx.error(); }
+        setBusy(false);
+    };
+
+    const forgot = async () => {
+        if (!email.trim()) { setErr('Введите почту для восстановления'); return; }
+        setBusy(true);
+        try { await resetPassword(email.trim()); setOk('Письмо отправлено на ' + email.trim()); }
+        catch (e: unknown) { setErr(message(e)); }
+        setBusy(false);
     };
 
     return (
-        <div className="modal-scrim auth-scrim" onClick={() => setModalOpen(false)}>
+        <div className="modal-scrim auth-scrim" onClick={() => setOpen(false)}>
             <div className="auth-modal" onClick={(e) => e.stopPropagation()}>
-                <button className="auth-close" onClick={() => setModalOpen(false)}>✕</button>
-
-                <div className="auth-logo">🏭 FABRIKA<span>ONLINE</span></div>
-                <div className="auth-subtitle">Облачные сохранения и мультиплеер</div>
+                <button className="auth-close" onClick={() => setOpen(false)}>✕</button>
+                <div className="auth-logo">🏭 FABRIKA <span>ONLINE</span></div>
+                <div className="auth-subtitle">Имя игрока видно всем, прогресс хранится в облаке</div>
 
                 <div className="auth-tabs">
-                    <button
-                        className={mode === 'login' ? 'active' : ''}
-                        onClick={() => { setMode('login'); setError(''); setSuccess(''); }}
-                    >
-                        Вход
-                    </button>
-                    <button
-                        className={mode === 'register' ? 'active' : ''}
-                        onClick={() => { setMode('register'); setError(''); setSuccess(''); }}
-                    >
-                        Регистрация
-                    </button>
+                    <button className={tab === 'login' ? 'active' : ''} onClick={() => { unlockAudio(); setTab('login'); setErr(''); }}>Вход</button>
+                    <button className={tab === 'register' ? 'active' : ''} onClick={() => { unlockAudio(); setTab('register'); setErr(''); }}>Регистрация</button>
                 </div>
 
-                {error && <div className="auth-error">{error}</div>}
-                {success && <div className="auth-success">{success}</div>}
+                {err && <div className="auth-error">{err}</div>}
+                {ok && <div className="auth-success">{ok}</div>}
 
-                <form onSubmit={handleSubmit}>
-                    <input
-                        type="email"
-                        placeholder="Email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        required
-                        disabled={loading}
-                    />
-
-                    {mode !== 'reset' && (
-                        <input
-                            type="password"
-                            placeholder="Пароль"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            required={mode === 'login'}
-                            minLength={6}
-                            disabled={loading}
-                        />
+                <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+                    {tab === 'register' && (
+                        <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} placeholder="Имя игрока" autoComplete="nickname" />
                     )}
-
-                    <button type="submit" className="auth-submit" disabled={loading}>
-                        {loading ? '⏳ Подождите...' : mode === 'login' ? '🔑 Войти' : mode === 'register' ? '✨ Создать аккаунт' : '📧 Сбросить пароль'}
+                    <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Почта" type="email" autoComplete="email" />
+                    <input value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Пароль" type="password" autoComplete={tab === 'register' ? 'new-password' : 'current-password'} />
+                    <button className="auth-submit" type="submit" disabled={busy}>
+                        {busy ? '⏳ Подождите…' : tab === 'register' ? 'Создать остров' : 'Войти'}
                     </button>
                 </form>
 
-                {mode === 'login' && (
-                    <button
-                        className="auth-forgot"
-                        onClick={() => { setMode('reset'); setError(''); setSuccess(''); }}
-                    >
-                        Забыли пароль?
-                    </button>
-                )}
+                {tab === 'login' && <button className="auth-forgot" onClick={() => void forgot()}>Забыли пароль?</button>}
 
-                <div className="auth-divider">
-                    <span>или</span>
-                </div>
-
-                <button className="auth-google" onClick={handleGoogle} disabled={loading}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                    </svg>
-                    Войти через Google
+                <div className="auth-divider"><span>или</span></div>
+                <button className="auth-google" onClick={() => void google()} disabled={busy}>
+                    <span style={{ fontWeight: 800, color: '#4285F4' }}>G</span> Войти через Google
                 </button>
-
-                <button
-                    className="auth-skip"
-                    onClick={() => { unlockAudio(); setModalOpen(false); }}
-                >
-                    Играть без аккаунта
-                </button>
+                <button className="auth-skip" onClick={() => setOpen(false)}>Играть без аккаунта</button>
             </div>
         </div>
     );

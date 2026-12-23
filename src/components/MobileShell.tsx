@@ -4,19 +4,21 @@ import { useAuthStore } from '../state/authStore';
 import { useUIStore } from '../state/uiStore';
 import type { MobileCat, MobileTab } from '../state/uiStore';
 import {
-    BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, QUESTS, MAX_RADIUS, APP_VERSION, TOWERS,
+    BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, TUNNEL, QUESTS, APP_VERSION, TOWERS, ENERGY_PACK,
 } from '../game/config';
 import { recipeText, robotPrice, questProgress, xpNeed } from '../game/economy';
-import { isStorage, slotCount, storageEnergy } from '../game/storage';
+import { isStorage, slotCount } from '../game/storage';
 import { computeBonuses } from '../game/bonuses';
 import { extraCost } from '../game/buildingCosts';
 import { countItem } from '../state/inventory';
+import { resolveGrid, supplyOf, fmtW } from '../game/power';
 import { buildingTech, TECH_BY_ID, TECHS } from '../game/techs';
 import { BUILDING_CATEGORIES, BUILDING_CATEGORY_MAP } from '../game/buildingCategories';
 import type { BuildingCategory } from '../game/buildingCategories';
 import { DIR_ARROW } from '../game/grid';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BuildingType, ItemType, RobotKind } from '../game/types';
+import './ui-extras.css';
 
 const MQ = '(max-width: 900px)';
 
@@ -66,6 +68,8 @@ export function MobileShell() {
     const buildings = useGameStore((s) => s.buildings);
     const belts = useGameStore((s) => s.belts);
     const splitters = useGameStore((s) => s.splitters);
+    const tunnels = useGameStore((s) => s.tunnels);
+    const tunnelDraft = useGameStore((s) => s.tunnelDraft);
     const robots = useGameStore((s) => s.robots);
     const techs = useGameStore((s) => s.techs);
     const skills = useGameStore((s) => s.skills);
@@ -75,7 +79,6 @@ export function MobileShell() {
     const stats = useGameStore((s) => s.stats);
     const research = useGameStore((s) => s.research);
     const cloudBusy = useGameStore((s) => s.cloudBusy);
-    const cloudMsg = useGameStore((s) => s.cloudMsg);
 
     const setMode = useGameStore((s) => s.setMode);
     const setTool = useGameStore((s) => s.setTool);
@@ -88,28 +91,29 @@ export function MobileShell() {
     const setTechOpen = useGameStore((s) => s.setTechOpen);
     const setSkillsOpen = useGameStore((s) => s.setSkillsOpen);
     const expandIsland = useGameStore((s) => s.expandIsland);
-    const cloudSave = useGameStore((s) => s.cloudSave);
-    const cloudLoad = useGameStore((s) => s.cloudLoad);
+    const buyEnergy = useGameStore((s) => s.buyEnergy);
     const reset = useGameStore((s) => s.reset);
 
+    const playerName = useAuthStore((s) => s.name);
     const user = useAuthStore((s) => s.user);
     const cloudSync = useAuthStore((s) => s.cloudSync);
     const setCloudSync = useAuthStore((s) => s.setCloudSync);
     const setAuthOpen = useAuthStore((s) => s.setModalOpen);
     const logout = useAuthStore((s) => s.logoutAndClear);
+    const syncNow = useAuthStore((s) => s.syncNow);
+    const syncing = useAuthStore((s) => s.syncing);
+    const lastSyncAt = useAuthStore((s) => s.lastSyncAt);
+    const rename = useAuthStore((s) => s.rename);
+
+    const [nameDraft, setNameDraft] = useState('');
+    const [editingName, setEditingName] = useState(false);
 
     useEffect(() => {
         const mq = window.matchMedia(MQ);
-        const apply = () => {
-            setMobile(mq.matches);
-            document.body.classList.toggle('is-mobile', mq.matches);
-        };
+        const apply = () => { setMobile(mq.matches); document.body.classList.toggle('is-mobile', mq.matches); };
         apply();
         mq.addEventListener('change', apply);
-        return () => {
-            mq.removeEventListener('change', apply);
-            document.body.classList.remove('is-mobile');
-        };
+        return () => { mq.removeEventListener('change', apply); document.body.classList.remove('is-mobile'); };
     }, []);
 
     useEffect(() => {
@@ -119,23 +123,24 @@ export function MobileShell() {
     }, [mobile]);
 
     const bon = useMemo(() => computeBonuses(buildings, techs, skills, now), [buildings, techs, skills, now]);
+    const mods = { supplyMul: bon.supplyMul, drawMul: bon.drawMul, batteryBonus: bon.batteryBonus };
+    const supply = supplyOf(buildings, mods, now);
+    const grid = resolveGrid(buildings, mods, energy, 1, now, new Set(buildings.map((b) => b.id)));
 
     const quest = questIndex < QUESTS.length ? QUESTS[questIndex] : null;
-    const questCur = quest
-        ? Math.min(quest.target, questProgress(quest, { stats, buildings, belts, robots, level, money, islandRadius, techs }, now))
-        : 0;
+    const questCur = quest ? Math.min(quest.target, questProgress(quest, { stats, buildings, belts, robots, level, money, islandRadius, techs }, now)) : 0;
     const questDone = quest ? questCur >= quest.target : false;
     const need = xpNeed(level);
     const growCost = Math.round(700 * Math.pow(1.9, Math.max(0, Math.round((islandRadius - 32) / 6))) * (1 - bon.expandDiscount));
-    const canGrow = islandRadius < MAX_RADIUS;
+    const canGrow = islandRadius < bon.maxRadius;
     const ammoStock = countItem('ammo');
     const towerCount = buildings.filter((b) => TOWERS[b.type] !== undefined).length;
+    const net = bon.income - bon.upkeep;
+    const tunnelUnlocked = techs.includes('mechanics');
 
     const buildList = useMemo(() => {
         if (cat === 'flow' || cat === 'robots') return [] as BuildingType[];
-        return (Object.keys(BUILDINGS) as BuildingType[]).filter(
-            (t) => BUILDING_CATEGORY_MAP[t] === (cat as BuildingCategory),
-        );
+        return (Object.keys(BUILDINGS) as BuildingType[]).filter((t) => BUILDING_CATEGORY_MAP[t] === (cat as BuildingCategory));
     }, [cat]);
 
     if (!mobile) return null;
@@ -147,40 +152,30 @@ export function MobileShell() {
         setTool(active ? null : { kind: 'build', type: t });
         if (!active) { setTab(null); sfx.rotate(); }
     };
-    const pickFlow = (kind: 'belt' | 'splitter' | 'demolish') => {
+    const pickFlow = (kind: 'belt' | 'splitter' | 'tunnel' | 'demolish') => {
         unlockAudio();
         const active = tool?.kind === kind;
         setTool(active ? null : ({ kind } as const));
         if (!active) { setTab(null); sfx.rotate(); }
     };
-    const openModal = (fn: () => void) => {
-        unlockAudio();
-        setTab(null);
-        fn();
-        sfx.open();
-    };
+    const openModal = (fn: () => void) => { unlockAudio(); setTab(null); fn(); sfx.open(); };
 
     const toolLabel = tool
-        ? tool.kind === 'build'
-            ? BUILDINGS[tool.type].icon + ' ' + BUILDINGS[tool.type].name
-            : tool.kind === 'belt'
-                ? '🔗 Лента ' + DIR_ARROW[beltDir]
-                : tool.kind === 'splitter'
-                    ? '🔀 Тройник ' + DIR_ARROW[beltDir]
-                    : '🗑 Снос'
+        ? tool.kind === 'build' ? BUILDINGS[tool.type].icon + ' ' + BUILDINGS[tool.type].name
+            : tool.kind === 'belt' ? '🔗 ' + DIR_ARROW[beltDir]
+                : tool.kind === 'splitter' ? '🔀 ' + DIR_ARROW[beltDir]
+                    : tool.kind === 'tunnel' ? (tunnelDraft ? '🕳️ выбери выход' : '🕳️ вход')
+                        : '🗑 Снос'
         : null;
 
     const tabBtn = (id: Exclude<MobileTab, null>, icon: string, label: string, badge?: number) => (
-        <button
-            className={'m-tab' + (tab === id ? ' on' : '')}
-            onClick={() => { unlockAudio(); setTab(tab === id ? null : id); sfx.rotate(); }}
-        >
+        <button className={'m-tab' + (tab === id ? ' on' : '')}
+            onClick={() => { unlockAudio(); setTab(tab === id ? null : id); sfx.rotate(); }}>
             <span className="m-tab-ico">{icon}</span>
             <span className="m-tab-lbl">{label}</span>
             {badge !== undefined && badge > 0 && <span className="m-tab-badge">{badge}</span>}
         </button>
     );
-
     const actionTab = (icon: string, label: string, fn: () => void, badge?: number) => (
         <button className="m-tab" onClick={() => openModal(fn)}>
             <span className="m-tab-ico">{icon}</span>
@@ -193,15 +188,12 @@ export function MobileShell() {
         <>
             <div className="m-top">
                 <div className="m-bar">
-                    <div className="m-stat money">
-                        <span className="m-stat-ico">💰</span>
-                        <b>{fmt(money)}</b>
-                    </div>
+                    <div className="m-stat money"><span className="m-stat-ico">💰</span><b>{fmt(money)}</b></div>
                     <div className="m-stat">
-                        <span className="m-stat-ico">⚡</span>
+                        <span className="m-stat-ico">🔋</span>
                         <div className="m-stat-col">
-                            <b>{energy}/{bon.energyCap}</b>
-                            <div className="m-mini"><i className="e" style={{ width: (bon.energyCap > 0 ? energy / bon.energyCap : 0) * 100 + '%' }} /></div>
+                            <b>{energy.toFixed(0)}/{grid.cap}</b>
+                            <div className="m-mini"><i className="e" style={{ width: (grid.cap > 0 ? energy / grid.cap : 0) * 100 + '%' }} /></div>
                         </div>
                     </div>
                     <div className="m-stat">
@@ -211,19 +203,15 @@ export function MobileShell() {
                             <div className="m-mini"><i className="x" style={{ width: Math.min(100, (xp / need) * 100) + '%' }} /></div>
                         </div>
                     </div>
-                    <button className="m-icon" onClick={() => { unlockAudio(); toggleMute(); }} title="Звук">
-                        {muted ? '🔇' : '🔊'}
-                    </button>
-                    <button className="m-icon" onClick={() => { unlockAudio(); toggleSpeed(); }} title="Скорость">
-                        {speed}×
-                    </button>
-                    <button
-                        className={'m-icon' + (user ? ' ok' : '')}
-                        onClick={() => { unlockAudio(); if (user) setTab('more'); else setAuthOpen(true); }}
-                        title="Аккаунт"
-                    >
-                        {user ? '☁️' : '🔐'}
-                    </button>
+                    <button className="m-icon" onClick={() => { unlockAudio(); toggleMute(); }}>{muted ? '🔇' : '🔊'}</button>
+                    <button className="m-icon" onClick={() => { unlockAudio(); toggleSpeed(); }}>{speed}×</button>
+                    <button className={'m-icon' + (user ? ' ok' : '')}
+                        onClick={() => { unlockAudio(); if (user) setTab('more'); else setAuthOpen(true); }}>{user ? '☁️' : '🔐'}</button>
+                </div>
+
+                <div className="m-name">
+                    <span className="who">{user ? '👤 ' + (playerName || 'Игрок') : '🔐 Гость'}</span>
+                    <span className={'pw' + (grid.demand > supply ? ' bad' : '')}>⚡{fmtW(supply)} / 🔌{fmtW(grid.demand)}</span>
                 </div>
 
                 {quest ? (
@@ -233,34 +221,19 @@ export function MobileShell() {
                             <span className="m-quest-title">{quest.title}</span>
                             <span className="m-quest-num">{questCur}/{quest.target}</span>
                         </button>
-                        {questDone && (
-                            <button className="m-quest-claim" onClick={() => { unlockAudio(); if (claimQuest()) sfx.quest(); else sfx.error(); }}>
-                                Забрать
-                            </button>
-                        )}
+                        {questDone && <button className="m-quest-claim" onClick={() => { unlockAudio(); if (claimQuest()) sfx.quest(); else sfx.error(); }}>Забрать</button>}
                         <div className="m-mini quest"><i className="q" style={{ width: (questCur / quest.target) * 100 + '%' }} /></div>
                         {questOpen && <div className="m-quest-hint">{quest.hint} · награда {quest.money}💰 {quest.xp}XP</div>}
                     </div>
                 ) : (
-                    <div className="m-quest ready">
-                        <span className="m-quest-main"><span className="m-quest-title">🏆 Все задачи выполнены</span></span>
-                    </div>
+                    <div className="m-quest ready"><span className="m-quest-main"><span className="m-quest-title">🏆 Все задачи выполнены</span></span></div>
                 )}
 
                 {research && TECH_BY_ID[research.id] && (
                     <div className="m-research">
                         <span>{TECH_BY_ID[research.id].icon} {TECH_BY_ID[research.id].name}</span>
-                        <div className="m-mini res">
-                            <i className="r" style={{ width: Math.min(100, ((now - research.startedAt) / research.ms) * 100) + '%' }} />
-                        </div>
+                        <div className="m-mini res"><i className="r" style={{ width: Math.min(100, ((now - research.startedAt) / research.ms) * 100) + '%' }} /></div>
                         <b>{Math.max(0, Math.ceil((research.startedAt + research.ms - now) / 1000))}с</b>
-                    </div>
-                )}
-
-                {towerCount > 0 && (
-                    <div className="m-research" style={{ borderColor: ammoStock > 0 ? '#4fd1c5' : '#ff8a8a' }}>
-                        <span style={{ color: ammoStock > 0 ? '#9ff5ec' : '#ff8a8a' }}>🗼 Башен {towerCount}</span>
-                        <b style={{ color: ammoStock > 0 ? '#7ef0b2' : '#ff8a8a' }}>🎯 {ammoStock}</b>
                     </div>
                 )}
             </div>
@@ -270,68 +243,46 @@ export function MobileShell() {
                     <div className="m-sheet">
                         <div className="m-cats">
                             {CATS.map((c) => {
-                                const count = c.id === 'flow'
-                                    ? Object.keys(belts).length + Object.keys(splitters).length
-                                    : c.id === 'robots'
-                                        ? robots.length
+                                const count = c.id === 'flow' ? Object.keys(belts).length + Object.keys(splitters).length + Object.keys(tunnels).length
+                                    : c.id === 'robots' ? robots.length
                                         : buildings.filter((b) => BUILDING_CATEGORY_MAP[b.type] === c.id).length;
                                 return (
-                                    <button
-                                        key={c.id}
-                                        className={'m-cat' + (cat === c.id ? ' on' : '')}
+                                    <button key={c.id} className={'m-cat' + (cat === c.id ? ' on' : '')}
                                         style={cat === c.id ? { borderColor: c.color, color: c.color } : undefined}
-                                        onClick={() => { unlockAudio(); setCat(c.id); sfx.rotate(); }}
-                                    >
-                                        <span>{c.icon}</span>
-                                        <i>{c.name}</i>
-                                        {count > 0 && <em>{count}</em>}
+                                        onClick={() => { unlockAudio(); setCat(c.id); sfx.rotate(); }}>
+                                        <span>{c.icon}</span><i>{c.name}</i>{count > 0 && <em>{count}</em>}
                                     </button>
                                 );
                             })}
                         </div>
 
                         <div className="m-sheet-tools">
-                            {(cat === 'flow' || cat === 'production' || cat === 'extract') && (
-                                <button className="m-tool" onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }}>
-                                    {DIR_ARROW[beltDir]} Поворот
-                                </button>
-                            )}
-                            <button
-                                className={'m-tool danger' + (tool?.kind === 'demolish' ? ' on' : '')}
-                                onClick={() => pickFlow('demolish')}
-                            >
-                                🗑 Снос
-                            </button>
-                            <span className="m-sheet-hint">
-                                {tool ? 'Тапни по карте, чтобы поставить' : 'Выбери объект — панель закроется'}
-                            </span>
+                            <button className="m-tool" onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }}>{DIR_ARROW[beltDir]} Поворот</button>
+                            <button className={'m-tool danger' + (tool?.kind === 'demolish' ? ' on' : '')} onClick={() => pickFlow('demolish')}>🗑 Снос</button>
+                            <span className="m-sheet-hint">{tool ? 'Тапни по карте' : 'Выбери объект'}</span>
                             <button className="m-tool close" onClick={closeSheet}>✕</button>
                         </div>
 
                         <div className="m-grid">
                             {cat === 'flow' && (
                                 <>
-                                    <button
-                                        className={'m-card' + (tool?.kind === 'belt' ? ' on' : '')}
-                                        disabled={level < BELT.unlockLevel || money < BELT.price}
-                                        onClick={() => pickFlow('belt')}
-                                    >
-                                        <span className="m-card-ico">🔗</span>
-                                        <span className="m-card-name">Лента</span>
-                                        <span className="m-card-meta">{level < BELT.unlockLevel ? 'ур. ' + BELT.unlockLevel : BELT.price + '💰 · ' + DIR_ARROW[beltDir]}</span>
+                                    <button className={'m-card' + (tool?.kind === 'belt' ? ' on' : '')}
+                                        disabled={level < BELT.unlockLevel || money < BELT.price} onClick={() => pickFlow('belt')}>
+                                        <span className="m-card-ico">🔗</span><span className="m-card-name">Лента</span>
+                                        <span className="m-card-meta">{level < BELT.unlockLevel ? 'ур. ' + BELT.unlockLevel : BELT.price + '💰'}</span>
                                     </button>
-                                    <button
-                                        className={'m-card' + (tool?.kind === 'splitter' ? ' on' : '')}
-                                        disabled={level < SPLITTER.unlockLevel || money < SPLITTER.price}
-                                        onClick={() => pickFlow('splitter')}
-                                    >
-                                        <span className="m-card-ico">🔀</span>
-                                        <span className="m-card-name">Тройник</span>
-                                        <span className="m-card-meta">{level < SPLITTER.unlockLevel ? 'ур. ' + SPLITTER.unlockLevel : SPLITTER.price + '💰'}</span>
+                                    <button className={'m-card' + (tool?.kind === 'splitter' ? ' on' : '')}
+                                        disabled={level < SPLITTER.unlockLevel || money < SPLITTER.price} onClick={() => pickFlow('splitter')}>
+                                        <span className="m-card-ico">🔀</span><span className="m-card-name">Тройник</span>
+                                        <span className="m-card-meta">{SPLITTER.price}💰</span>
+                                    </button>
+                                    <button className={'m-card' + (tool?.kind === 'tunnel' ? ' on' : '')}
+                                        disabled={!tunnelUnlocked || money < TUNNEL.price} onClick={() => pickFlow('tunnel')}>
+                                        <span className="m-card-ico">🕳️</span><span className="m-card-name">Тоннель</span>
+                                        <span className="m-card-meta">{tunnelUnlocked ? TUNNEL.price + '💰 · ' + bon.tunnelRange + 'кл' : '🔬 Механика'}</span>
                                     </button>
                                     <div className="m-note">
-                                        Лента забирает груз <b>со спины</b> и везёт вперёд. Проложи её от цеха к 📡 — начнётся экспорт.
-                                        Клик по готовой ленте открывает фильтр.
+                                        Лента берёт груз <b>со спины</b>. Тоннель проходит <b>под</b> зданиями и лентами: тапни вход, затем выход по прямой до {bon.tunnelRange} клеток.
                                     </div>
                                 </>
                             )}
@@ -342,14 +293,10 @@ export function MobileShell() {
                                 const max = count >= cfg.max + bon.robotMax;
                                 const price = robotPrice(k, count);
                                 return (
-                                    <button
-                                        key={k}
-                                        className="m-card"
-                                        disabled={max || money < price}
-                                        onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}
-                                    >
+                                    <button key={k} className="m-card" disabled={max || money < price}
+                                        onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}>
                                         <span className="m-card-ico">{cfg.badge}</span>
-                                        <span className="m-card-name">{cfg.name} {count > 0 ? '×' + count : ''}</span>
+                                        <span className="m-card-name">{cfg.name}{count > 0 ? ' ×' + count : ''}</span>
                                         <span className="m-card-meta">{max ? 'МАКС' : price + '💰'}</span>
                                     </button>
                                 );
@@ -358,8 +305,8 @@ export function MobileShell() {
                             {cat !== 'flow' && cat !== 'robots' && buildList.map((t) => {
                                 const cfg = BUILDINGS[t];
                                 const r = RECIPES[t];
-                                const needTech = buildingTech(t);
-                                const techLocked = !!needTech && !techs.includes(needTech);
+                                const gate = buildingTech(t);
+                                const techLocked = !!gate && !techs.includes(gate);
                                 const lvlLocked = !!cfg.unlockLevel && level < cfg.unlockLevel;
                                 const locked = techLocked || lvlLocked;
                                 const price = Math.round(cfg.price * (1 - bon.buildDiscount));
@@ -367,26 +314,18 @@ export function MobileShell() {
                                 const count = buildings.filter((b) => b.type === t).length;
                                 const ec = extraCost(t);
                                 const have = (it: ItemType) => countItem(it);
-                                const shortMat = have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
-                                const meta = locked
-                                    ? techLocked && needTech ? '🔬 ' + TECH_BY_ID[needTech].name : 'ур. ' + cfg.unlockLevel
-                                    : isStorage(t)
-                                        ? slotCount(t) + '×' + bon.slotCap + ' · ⚡' + storageEnergy(t)
-                                        : price + '💰' + (ec.frame ? ' · ' + ec.frame + '🔲' : '') + (ec.glue ? ' ' + ec.glue + '🩹' : '') + (ec.tools ? ' ' + ec.tools + '🛠️' : '');
+                                const short = have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
+                                const meta = locked ? (techLocked && gate ? '🔬 ' + TECH_BY_ID[gate].name : 'ур. ' + cfg.unlockLevel)
+                                    : isStorage(t) ? slotCount(t) + '×' + bon.slotCap
+                                        : price + '💰' + (r ? ' · ' + fmtW(r.power) : '') + (ec.frame ? ' ' + ec.frame + '🔲' : '') + (ec.glue ? ' ' + ec.glue + '🩹' : '') + (ec.tools ? ' ' + ec.tools + '🛠️' : '');
                                 return (
-                                    <button
-                                        key={t}
-                                        className={'m-card' + (active ? ' on' : '') + (locked ? ' locked' : '')}
-                                        disabled={locked || (!active && (money < price || shortMat))}
+                                    <button key={t} className={'m-card' + (active ? ' on' : '') + (locked ? ' locked' : '')}
+                                        disabled={locked || (!active && (money < price || short))}
                                         title={r ? recipeText(r) : cfg.name}
-                                        onClick={() => {
-                                            if (techLocked) { openModal(() => setTechOpen(true)); return; }
-                                            pick(t);
-                                        }}
-                                    >
+                                        onClick={() => { if (techLocked) { openModal(() => setTechOpen(true)); return; } pick(t); }}>
                                         <span className="m-card-ico">{locked ? '🔒' : cfg.icon}</span>
                                         <span className="m-card-name">{cfg.name}{count > 0 ? ' ×' + count : ''}</span>
-                                        <span className="m-card-meta" style={!locked && shortMat ? { color: '#ff8a8a' } : undefined}>{meta}</span>
+                                        <span className="m-card-meta" style={!locked && short ? { color: '#ff8a8a' } : undefined}>{meta}</span>
                                     </button>
                                 );
                             })}
@@ -397,16 +336,14 @@ export function MobileShell() {
                 {tab === 'quests' && (
                     <div className="m-sheet">
                         <div className="m-sheet-tools">
-                            <span className="m-sheet-hint">Задачи ведут от первой кирки до Мегапроекта</span>
+                            <span className="m-sheet-hint">Путь от кирки до Мегапроекта</span>
                             <button className="m-tool close" onClick={closeSheet}>✕</button>
                         </div>
                         <div className="m-list">
                             {QUESTS.map((q, i) => {
                                 const done = i < questIndex;
                                 const current = i === questIndex;
-                                const cur = current
-                                    ? Math.min(q.target, questProgress(q, { stats, buildings, belts, robots, level, money, islandRadius, techs }, now))
-                                    : done ? q.target : 0;
+                                const cur = current ? Math.min(q.target, questProgress(q, { stats, buildings, belts, robots, level, money, islandRadius, techs }, now)) : done ? q.target : 0;
                                 return (
                                     <div key={q.id} className={'m-row' + (done ? ' done' : current ? ' cur' : ' lock')}>
                                         <span className="m-row-ico">{done ? '✅' : current ? '▶' : '🔒'}</span>
@@ -420,13 +357,9 @@ export function MobileShell() {
                                                 <>
                                                     <b>{cur}/{q.target}</b>
                                                     <button className="m-mini-btn" disabled={cur < q.target}
-                                                        onClick={() => { unlockAudio(); if (claimQuest()) sfx.quest(); else sfx.error(); }}>
-                                                        🎁 {q.money}
-                                                    </button>
+                                                        onClick={() => { unlockAudio(); if (claimQuest()) sfx.quest(); else sfx.error(); }}>🎁 {q.money}</button>
                                                 </>
-                                            ) : (
-                                                <b>{done ? 'готово' : q.money + '💰'}</b>
-                                            )}
+                                            ) : <b>{done ? 'готово' : q.money + '💰'}</b>}
                                         </div>
                                     </div>
                                 );
@@ -438,87 +371,74 @@ export function MobileShell() {
                 {tab === 'more' && (
                     <div className="m-sheet">
                         <div className="m-sheet-tools">
-                            <span className="m-sheet-hint">Остров, аккаунт и настройки</span>
+                            <span className="m-sheet-hint">Энергия, остров, аккаунт</span>
                             <button className="m-tool close" onClick={closeSheet}>✕</button>
                         </div>
                         <div className="m-list">
                             <div className="m-row">
+                                <span className="m-row-ico">⚡</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Энергосеть</div>
+                                    <div className="m-row-sub">Выработка {fmtW(supply)} · потребление {fmtW(grid.demand)} · батарея {energy.toFixed(1)}/{grid.cap} Вт·ч</div>
+                                    <div className="m-mini"><i className={grid.demand > supply ? 'q' : 'e'} style={{ width: Math.min(100, supply > 0 ? (grid.demand / supply) * 100 : 100) + '%', background: grid.demand > supply ? '#ff8a8a' : undefined }} /></div>
+                                </div>
+                                <div className="m-row-right">
+                                    <button className="m-mini-btn" disabled={money < ENERGY_PACK.price || energy >= grid.cap}
+                                        onClick={() => { unlockAudio(); if (buyEnergy()) sfx.buy(); else sfx.error(); }}>🔋+{ENERGY_PACK.amount}</button>
+                                </div>
+                            </div>
+
+                            <div className="m-row">
+                                <span className="m-row-ico">💰</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Баланс в минуту</div>
+                                    <div className="m-row-sub">Доход {bon.income} · содержание {bon.upkeep} · итого {net >= 0 ? '+' : ''}{net} 💰</div>
+                                </div>
+                                <div className="m-row-right"><b style={{ color: net >= 0 ? '#7ef0b2' : '#ff8a8a' }}>{net >= 0 ? '+' : ''}{net}</b></div>
+                            </div>
+
+                            <div className="m-row">
                                 <span className="m-row-ico">🗺</span>
                                 <div className="m-row-body">
-                                    <div className="m-row-title">Территория · радиус {islandRadius}/{MAX_RADIUS}</div>
-                                    <div className="m-row-sub">Больше земли — больше узлов и места под цеха</div>
+                                    <div className="m-row-title">Территория {islandRadius}/{bon.maxRadius}</div>
+                                    <div className="m-row-sub">Мореплавание и Спутники поднимают предел</div>
                                 </div>
                                 <div className="m-row-right">
                                     <button className="m-mini-btn" disabled={!canGrow || money < growCost}
                                         onClick={() => { unlockAudio(); if (expandIsland()) sfx.level(); else sfx.error(); }}>
-                                        {canGrow ? '+6 · ' + fmt(growCost) + '💰' : 'МАКС'}
+                                        {canGrow ? '+6 · ' + fmt(growCost) : 'МАКС'}
                                     </button>
                                 </div>
                             </div>
 
                             <div className="m-row">
-                                <span className="m-row-ico">🏭</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">Фабрика</div>
-                                    <div className="m-row-sub">
-                                        зданий {buildings.length} · лент {Object.keys(belts).length} · роботов {robots.length} · технологий {techs.length}/{TECHS.length}
-                                    </div>
-                                </div>
-                                <div className="m-row-right"><b>×{bon.prod.toFixed(2)}</b></div>
-                            </div>
-
-                            <div className="m-row">
                                 <span className="m-row-ico">🎯</span>
                                 <div className="m-row-body">
-                                    <div className="m-row-title">Боезапас башен</div>
-                                    <div className="m-row-sub">
-                                        {towerCount > 0 ? 'Башен ' + towerCount + ' · расход 1 🎯 за выстрел' : 'Башни не построены. Арсенал: сталь + уголь → 8 🎯'}
-                                    </div>
+                                    <div className="m-row-title">Боезапас</div>
+                                    <div className="m-row-sub">{towerCount > 0 ? 'Башен ' + towerCount + ' · 1 🎯 за выстрел' : 'Арсенал: сталь + уголь → 8 🎯'}</div>
                                 </div>
-                                <div className="m-row-right">
-                                    <b style={{ color: ammoStock > 0 ? '#7ef0b2' : '#ff8a8a' }}>{ammoStock} 🎯</b>
-                                </div>
+                                <div className="m-row-right"><b style={{ color: ammoStock > 0 ? '#7ef0b2' : '#ff8a8a' }}>{ammoStock} 🎯</b></div>
                             </div>
 
                             <div className="m-row">
-                                <span className="m-row-ico">🧪</span>
+                                <span className="m-row-ico">👤</span>
                                 <div className="m-row-body">
-                                    <div className="m-row-title">Аудит экономики и науки</div>
-                                    <div className="m-row-sub">Цепочки, маржа, достижимость и чистота сейва</div>
-                                </div>
-                                <div className="m-row-right">
-                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setAuditOpen(true); sfx.open(); }}>Открыть</button>
-                                </div>
-                            </div>
-
-                            <div className="m-row">
-                                <span className="m-row-ico">📋</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">Журнал версий · v{APP_VERSION}</div>
-                                    <div className="m-row-sub">Что нового и какие изменения были внесены</div>
-                                </div>
-                                <div className="m-row-right">
-                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setChangelogOpen(true); sfx.open(); }}>Открыть</button>
-                                </div>
-                            </div>
-
-                            <div className="m-row">
-                                <span className="m-row-ico">{user ? '☁️' : '🔐'}</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">{user ? (user.email ?? 'Аккаунт') : 'Вход в аккаунт'}</div>
-                                    <div className="m-row-sub">
-                                        {user ? cloudMsg || (cloudSync ? 'Автосохранение включено' : 'Автосохранение выключено') : 'Облачные сохранения и вход через Google'}
-                                    </div>
+                                    <div className="m-row-title">{user ? (playerName || 'Игрок') : 'Вход в аккаунт'}</div>
+                                    <div className="m-row-sub">{user ? (syncing ? 'Синхронизация…' : lastSyncAt ? 'Сохранено ' + new Date(lastSyncAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : 'Облако готово') : 'Имя и облачные сохранения'}</div>
+                                    {editingName && (
+                                        <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
+                                            <input className="name-edit" value={nameDraft} maxLength={24} onChange={(e) => setNameDraft(e.target.value)} />
+                                            <button className="m-mini-btn" onClick={() => { void rename(nameDraft); setEditingName(false); sfx.quest(); }}>OK</button>
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="m-row-right">
                                     {user ? (
-                                        <label className="m-switch">
-                                            <input type="checkbox" checked={cloudSync} onChange={(e) => setCloudSync(e.target.checked)} />
-                                            <span />
-                                        </label>
-                                    ) : (
-                                        <button className="m-mini-btn" onClick={() => { unlockAudio(); setAuthOpen(true); }}>Войти</button>
-                                    )}
+                                        <>
+                                            <button className="m-mini-btn" onClick={() => { setNameDraft(playerName); setEditingName(!editingName); }}>✎</button>
+                                            <label className="m-switch"><input type="checkbox" checked={cloudSync} onChange={(e) => setCloudSync(e.target.checked)} /><span /></label>
+                                        </>
+                                    ) : <button className="m-mini-btn" onClick={() => { unlockAudio(); setAuthOpen(true); }}>Войти</button>}
                                 </div>
                             </div>
 
@@ -526,76 +446,52 @@ export function MobileShell() {
                                 <div className="m-row">
                                     <span className="m-row-ico">💾</span>
                                     <div className="m-row-body">
-                                        <div className="m-row-title">Облачный сейв</div>
-                                        <div className="m-row-sub">Сохранить сейчас или загрузить последнее</div>
+                                        <div className="m-row-title">Синхронизация</div>
+                                        <div className="m-row-sub">Авто каждые 15 с и при закрытии</div>
                                     </div>
                                     <div className="m-row-right">
-                                        <button className="m-mini-btn" disabled={cloudBusy} onClick={() => { unlockAudio(); void cloudSave(user.uid); }}>{cloudBusy ? '⏳' : '⬆'}</button>
-                                        <button className="m-mini-btn" disabled={cloudBusy} onClick={() => { unlockAudio(); void cloudLoad(user.uid); }}>⬇</button>
+                                        <button className="m-mini-btn" disabled={cloudBusy || syncing} onClick={() => { unlockAudio(); void syncNow(); }}>{syncing ? '⏳' : '⬆'}</button>
                                     </div>
                                 </div>
                             )}
 
                             <div className="m-row">
+                                <span className="m-row-ico">🧪</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Аудит экономики</div>
+                                    <div className="m-row-sub">Цепочки, маржа, достижимость</div>
+                                </div>
+                                <div className="m-row-right"><button className="m-mini-btn" onClick={() => openModal(() => setAuditOpen(true))}>Открыть</button></div>
+                            </div>
+
+                            <div className="m-row">
+                                <span className="m-row-ico">📋</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Журнал версий · v{APP_VERSION}</div>
+                                    <div className="m-row-sub">Что изменилось</div>
+                                </div>
+                                <div className="m-row-right"><button className="m-mini-btn" onClick={() => openModal(() => setChangelogOpen(true))}>Открыть</button></div>
+                            </div>
+
+                            <div className="m-row">
                                 <span className="m-row-ico">🛒</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">Магазин</div>
-                                    <div className="m-row-sub">Бусты, удобство и косметика</div>
-                                </div>
-                                <div className="m-row-right">
-                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); setTab(null); setShopOpen(true); sfx.open(); }}>Открыть</button>
-                                </div>
-                            </div>
-
-                            <div className="m-row">
-                                <span className="m-row-ico">⏩</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">Скорость игры</div>
-                                    <div className="m-row-sub">Ускоряет производство и роботов</div>
-                                </div>
-                                <div className="m-row-right">
-                                    <button className="m-mini-btn" onClick={() => { unlockAudio(); toggleSpeed(); }}>{speed}×</button>
-                                </div>
-                            </div>
-
-                            <div className="m-row">
-                                <span className="m-row-ico">{muted ? '🔇' : '🔊'}</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">Звук</div>
-                                    <div className="m-row-sub">Эффекты добычи, стройки и рынка</div>
-                                </div>
-                                <div className="m-row-right">
-                                    <label className="m-switch">
-                                        <input type="checkbox" checked={!muted} onChange={() => { unlockAudio(); toggleMute(); }} />
-                                        <span />
-                                    </label>
-                                </div>
+                                <div className="m-row-body"><div className="m-row-title">Магазин</div><div className="m-row-sub">Бусты и косметика</div></div>
+                                <div className="m-row-right"><button className="m-mini-btn" onClick={() => openModal(() => setShopOpen(true))}>Открыть</button></div>
                             </div>
 
                             {user && (
                                 <div className="m-row">
                                     <span className="m-row-ico">🚪</span>
-                                    <div className="m-row-body">
-                                        <div className="m-row-title">Выйти из аккаунта</div>
-                                        <div className="m-row-sub">Прогресс останется в облаке</div>
-                                    </div>
-                                    <div className="m-row-right">
-                                        <button className="m-mini-btn" onClick={() => { unlockAudio(); void logout(); }}>Выйти</button>
-                                    </div>
+                                    <div className="m-row-body"><div className="m-row-title">Выйти</div><div className="m-row-sub">Прогресс останется в облаке</div></div>
+                                    <div className="m-row-right"><button className="m-mini-btn" onClick={() => { unlockAudio(); void logout(); }}>Выйти</button></div>
                                 </div>
                             )}
 
                             <div className="m-row">
                                 <span className="m-row-ico">↺</span>
-                                <div className="m-row-body">
-                                    <div className="m-row-title">Новая игра</div>
-                                    <div className="m-row-sub">Сбросит весь текущий остров</div>
-                                </div>
+                                <div className="m-row-body"><div className="m-row-title">Новая игра</div><div className="m-row-sub">Сбросит остров</div></div>
                                 <div className="m-row-right">
-                                    <button className="m-mini-btn danger"
-                                        onClick={() => { unlockAudio(); if (window.confirm('Сбросить весь прогресс и начать заново?')) reset(); }}>
-                                        Сброс
-                                    </button>
+                                    <button className="m-mini-btn danger" onClick={() => { unlockAudio(); if (window.confirm('Сбросить прогресс?')) reset(); }}>Сброс</button>
                                 </div>
                             </div>
                         </div>
@@ -603,19 +499,13 @@ export function MobileShell() {
                 )}
 
                 <div className="m-mode">
-                    <button className={'m-seg' + (mode === 'move' ? ' on' : '')} onClick={() => { unlockAudio(); setMode('move'); sfx.rotate(); }}>
-                        🖱️ Движение
-                    </button>
-                    <button className={'m-seg break' + (mode === 'break' ? ' on' : '')} onClick={() => { unlockAudio(); setMode('break'); sfx.rotate(); }}>
-                        ⛏️ Добыча
-                    </button>
+                    <button className={'m-seg' + (mode === 'move' ? ' on' : '')} onClick={() => { unlockAudio(); setMode('move'); sfx.rotate(); }}>🖱️ Движение</button>
+                    <button className={'m-seg break' + (mode === 'break' ? ' on' : '')} onClick={() => { unlockAudio(); setMode('break'); sfx.rotate(); }}>⛏️ Добыча</button>
                     {toolLabel && (
                         <div className="m-placing">
                             <span>{toolLabel}</span>
-                            {(tool?.kind === 'belt' || tool?.kind === 'splitter') && (
-                                <button onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }}>{DIR_ARROW[beltDir]}</button>
-                            )}
-                            <button className="x" onClick={() => { unlockAudio(); setTool(null); sfx.error(); }}>✕</button>
+                            {(tool?.kind === 'belt' || tool?.kind === 'splitter') && <button onClick={() => { unlockAudio(); rotateBelt(); sfx.rotate(); }}>{DIR_ARROW[beltDir]}</button>}
+                            <button className="x" onClick={() => { unlockAudio(); setTool(null); useGameStore.getState().cancelTunnel(); sfx.error(); }}>✕</button>
                         </div>
                     )}
                 </div>
