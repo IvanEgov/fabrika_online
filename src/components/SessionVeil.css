@@ -1,0 +1,218 @@
+/* Завеса смены аккаунта: единственный момент, когда мир перепривязывается.
+   Самодостаточные keyframes — не зависит от index.css. */
+
+.veil {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    background: radial-gradient(900px 520px at 50% 38%, rgba(13, 31, 36, 0.94), rgba(4, 8, 16, 0.985));
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+    animation: veil-in 0.18s ease-out;
+    cursor: progress;
+}
+
+@keyframes veil-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.veil-aurora {
+    position: absolute;
+    inset: -20%;
+    pointer-events: none;
+    background: radial-gradient(420px 300px at 22% 28%, rgba(79, 209, 197, 0.22), transparent 70%), radial-gradient(460px 320px at 78% 72%, rgba(183, 148, 244, 0.20), transparent 70%), radial-gradient(380px 260px at 60% 18%, rgba(255, 215, 0, 0.12), transparent 70%);
+    filter: blur(14px);
+    animation: veil-drift 9s ease-in-out infinite alternate;
+}
+
+@keyframes veil-drift {
+    from {
+        transform: translate3d(-2%, -1%, 0) scale(1);
+    }
+
+    to {
+        transform: translate3d(3%, 2%, 0) scale(1.08);
+    }
+}
+
+.veil-card {
+    position: relative;
+    width: min(430px, 92vw);
+    padding: 24px 22px 20px;
+    border-radius: 16px;
+    border: 1px solid #4fd1c5;
+    background: linear-gradient(160deg, rgba(16, 32, 40, 0.96), rgba(8, 14, 26, 0.98));
+    box-shadow: 0 0 70px rgba(79, 209, 197, 0.26), 0 24px 60px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    text-align: center;
+    animation: veil-card-in 0.26s cubic-bezier(0.2, 0.9, 0.25, 1.05);
+}
+
+@keyframes veil-card-in {
+    from {
+        transform: translateY(14px) scale(0.96);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateY(0) scale(1);
+        opacity: 1;
+    }
+}
+
+.veil-belt {
+    position: relative;
+    height: 40px;
+    margin-bottom: 14px;
+    border-radius: 9px;
+    overflow: hidden;
+    border: 1px solid #35455f;
+    background: repeating-linear-gradient(90deg, #18243c 0 10px, #1e2b42 10px 20px);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+    .veil-belt::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, rgba(8, 14, 26, 0.95) 0%, transparent 12%, transparent 88%, rgba(8, 14, 26, 0.95) 100%);
+        pointer-events: none;
+    }
+
+.veil-crate {
+    position: absolute;
+    top: 8px;
+    left: -34px;
+    font-size: 20px;
+    line-height: 1;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+    animation: veil-run 1.6s linear infinite;
+}
+
+@keyframes veil-run {
+    from {
+        transform: translateX(0) rotate(-3deg);
+    }
+
+    to {
+        transform: translateX(460px) rotate(3deg);
+    }
+}
+
+.veil-title {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    color: #4fd1c5;
+    text-shadow: 0 0 22px rgba(79, 209, 197, 0.35);
+}
+
+.veil-sub {
+    font-size: 12px;
+    color: #9fb0c6;
+    margin-top: 6px;
+    line-height: 1.5;
+}
+
+.veil-who {
+    margin-top: 12px;
+    display: inline-block;
+    max-width: 100%;
+    padding: 7px 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #9fd8ff;
+    background: rgba(99, 179, 237, 0.12);
+    border: 1px solid rgba(99, 179, 237, 0.4);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.veil-track {
+    margin-top: 16px;
+    height: 5px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #0a1120;
+    border: 1px solid rgba(53, 69, 95, 0.7);
+}
+
+    .veil-track i {
+        display: block;
+        height: 100%;
+        width: 38%;
+        border-radius: 4px;
+        background: linear-gradient(90deg, #1f6f68, #4fd1c5, #7ef0b2);
+        box-shadow: 0 0 12px rgba(79, 209, 197, 0.6);
+        animation: veil-scan 1.1s ease-in-out infinite;
+    }
+
+@keyframes veil-scan {
+    0% {
+        transform: translateX(-100%);
+    }
+
+    100% {
+        transform: translateX(320%);
+    }
+}
+
+@media (max-width: 420px) {
+    .veil-card {
+        padding: 20px 16px 16px;
+    }
+
+    .veil-title {
+        font-size: 16px;
+        letter-spacing: 0.8px;
+    }
+
+    .veil-sub {
+        font-size: 11.5px;
+    }
+
+    .veil-belt {
+        height: 34px;
+    }
+
+    .veil-crate {
+        font-size: 17px;
+        top: 7px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .veil,
+    .veil-card {
+        animation: none;
+    }
+
+    .veil-aurora {
+        animation: none;
+    }
+
+    .veil-crate {
+        animation: none;
+        left: 12px;
+    }
+
+        .veil-crate:nth-child(n + 2) {
+            display: none;
+        }
+
+    .veil-track i {
+        animation: none;
+        width: 100%;
+    }
+}

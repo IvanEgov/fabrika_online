@@ -24,7 +24,7 @@ export async function login(email: string, password: string): Promise<User> {
 
 export async function loginGoogle(): Promise<User> {
     const cred = await signInWithPopup(auth, provider);
-    const name = cred.user.displayName ?? cred.user.email?.split('@')[0] ?? 'Èãðîê';
+    const name = cred.user.displayName ?? cred.user.email?.split('@')[0] ?? 'Ð˜Ð³Ñ€Ð¾Ðº';
     await writeProfile(cred.user.uid, name, cred.user.email ?? '');
     return cred.user;
 }

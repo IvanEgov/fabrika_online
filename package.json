@@ -4,10 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "fix:encoding": "node scripts/fix-encoding.mjs",
+    "predev": "node scripts/fix-encoding.mjs",
     "dev": "vite",
     "dev:phone": "vite --host",
+    "prebuild": "node scripts/fix-encoding.mjs",
     "build": "tsc --noEmit && vite build",
-    "build:fast": "vite build",
+    "build:fast": "node scripts/fix-encoding.mjs && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "deploy": "npm run build && firebase deploy --only hosting --project fabrika-online",
@@ -33,4 +36,5 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.3"
   }
+
 }

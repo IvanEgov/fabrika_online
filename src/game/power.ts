@@ -66,8 +66,8 @@ export function supplyOf(buildings: Building[], mods: PowerMods, now: number): n
 const PRIORITY: Record<string, number> = { extract: 0, production: 1, science: 2, defense: 3 };
 
 /**
- * Ðàñïðåäåëÿåò ìîùíîñòü: ñíà÷àëà äîáû÷à, çàòåì öåõà, çàòåì íàóêà.
- * Äåôèöèò ïîêðûâàåòñÿ áàòàðååé; êîãäà îíà ïóñòà — ÷àñòü çäàíèé îòêëþ÷àåòñÿ.
+ * Ð Ð°ÑÐ¿Ñ€ÐµÐ´ÐµÐ»ÑÐµÑ‚ Ð¼Ð¾Ñ‰Ð½Ð¾ÑÑ‚ÑŒ: ÑÐ½Ð°Ñ‡Ð°Ð»Ð° Ð´Ð¾Ð±Ñ‹Ñ‡Ð°, Ð·Ð°Ñ‚ÐµÐ¼ Ñ†ÐµÑ…Ð°, Ð·Ð°Ñ‚ÐµÐ¼ Ð½Ð°ÑƒÐºÐ°.
+ * Ð”ÐµÑ„Ð¸Ñ†Ð¸Ñ‚ Ð¿Ð¾ÐºÑ€Ñ‹Ð²Ð°ÐµÑ‚ÑÑ Ð±Ð°Ñ‚Ð°Ñ€ÐµÐµÐ¹; ÐºÐ¾Ð³Ð´Ð° Ð¾Ð½Ð° Ð¿ÑƒÑÑ‚Ð° â€” Ñ‡Ð°ÑÑ‚ÑŒ Ð·Ð´Ð°Ð½Ð¸Ð¹ Ð¾Ñ‚ÐºÐ»ÑŽÑ‡Ð°ÐµÑ‚ÑÑ.
  */
 export function resolveGrid(
     buildings: Building[],
@@ -123,9 +123,9 @@ export function resolveGrid(
 function round1(n: number): number { return Math.round(n * 10) / 10; }
 
 export function fmtW(w: number): string {
-    if (w >= 1_000_000) return (w / 1_000_000).toFixed(2) + ' ÌÂò';
-    if (w >= 1000) return (w / 1000).toFixed(1) + ' êÂò';
-    return Math.round(w) + ' Âò';
+    if (w >= 1_000_000) return (w / 1_000_000).toFixed(2) + ' ÐœÐ’Ñ‚';
+    if (w >= 1000) return (w / 1000).toFixed(1) + ' ÐºÐ’Ñ‚';
+    return Math.round(w) + ' Ð’Ñ‚';
 }
 
 export function fuelOf(type: BuildingType): { fuel: ItemType; amount: number; intervalMs: number } | null {

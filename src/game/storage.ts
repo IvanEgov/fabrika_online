@@ -9,8 +9,14 @@ export function slotCount(t: BuildingType): number {
     return STORAGE[t]?.slots ?? 0;
 }
 
+/** Ёмкость батареи, которую хранилище добавляет острову, в Вт·ч. */
+export function storageBattery(t: BuildingType): number {
+    return STORAGE[t]?.battery ?? 0;
+}
+
+/** Совместимость со старыми вызовами: то же значение, что storageBattery. */
 export function storageEnergy(t: BuildingType): number {
-    return STORAGE[t]?.energy ?? 0;
+    return STORAGE[t]?.battery ?? 0;
 }
 
 export function emptySlots(t: BuildingType): StoreSlot[] {

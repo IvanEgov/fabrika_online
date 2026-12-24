@@ -38,23 +38,33 @@ const FIELDS = [
     'tutorialSeen', 'victorySeen', 'mode', 'muted', 'speed',
 ] as const;
 
+/** Пишет только тот остров, который принадлежит этому аккаунту. */
 export async function saveGame(userId: string, slot = 'main'): Promise<void> {
     const { useGameStore } = await import('../state/store');
     const { useAuthStore } = await import('../state/authStore');
+    const auth = useAuthStore.getState();
+    if (auth.worldOwner !== userId) {
+        throw new Error('Запись отклонена: остров принадлежит другому аккаунту');
+    }
     const state = useGameStore.getState() as unknown as Plain;
-    const payload: Plain = { userId, slot, playerName: useAuthStore.getState().name };
+    const payload: Plain = { userId, slot, playerName: auth.name, ownerUid: userId };
     for (const f of FIELDS) payload[f] = state[f];
     const data = sanitize(payload) as Plain;
     data.updatedAt = serverTimestamp();
     await setDoc(doc(db, COLLECTION, userId + '_' + slot), data, { merge: true });
 }
 
-export async function loadGame(userId: string, slot = 'main'): Promise<boolean> {
+/** Применяет удалённый остров и закрепляет его за аккаунтом. */
+export async function loadGameDetailed(userId: string, slot = 'main'): Promise<'loaded' | 'empty'> {
     const snap = await getDoc(doc(db, COLLECTION, userId + '_' + slot));
-    if (!snap.exists()) return false;
+    if (!snap.exists()) return 'empty';
     const data: DocumentData = snap.data();
+    if (data.userId && data.userId !== userId) return 'empty';
+
     const { useGameStore } = await import('../state/store');
     const { sanitizeStore } = await import('../state/sanitize');
+    const { useAuthStore } = await import('../state/authStore');
+
     const patch: Plain = {};
     for (const f of FIELDS) {
         if (data[f] !== undefined && data[f] !== null) patch[f] = data[f];
@@ -62,7 +72,22 @@ export async function loadGame(userId: string, slot = 'main'): Promise<boolean> 
     const cur = useGameStore.getState();
     useGameStore.setState({ ...(patch as object), worldKey: cur.worldKey + 1 });
     sanitizeStore();
-    return true;
+    useAuthStore.getState().claimWorld(userId);
+    if (typeof data.playerName === 'string' && data.playerName.trim()) {
+        useAuthStore.getState().setName(data.playerName);
+    }
+    return 'loaded';
+}
+
+/** Совместимый флаг для игрового стора: применён сейв или нет. */
+export async function loadGame(userId: string, slot = 'main'): Promise<boolean> {
+    const res = await loadGameDetailed(userId, slot);
+    return res === 'loaded';
+}
+
+export async function hasSave(userId: string, slot = 'main'): Promise<boolean> {
+    const snap = await getDoc(doc(db, COLLECTION, userId + '_' + slot));
+    return snap.exists();
 }
 
 export async function listSaves(userId: string): Promise<SaveMeta[]> {
