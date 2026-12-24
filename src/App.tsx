@@ -15,6 +15,8 @@ import { MobileShell } from './components/MobileShell';
 import { ChangelogPanel } from './components/ChangelogPanel';
 import { AuditPanel } from './components/AuditPanel';
 import { AccountPanel } from './components/AccountPanel';
+import { GridPanel } from './components/GridPanel';
+import { PlacementHud } from './components/PlacementHud';
 import { SessionVeil } from './components/SessionVeil';
 import { QuestCard, WelcomeCard, VictoryModal } from './components/Overlays';
 import { sanitizeStore } from './state/sanitize';
@@ -43,6 +45,7 @@ export default function App() {
             <GameUI />
             <QuestCard />
             <BuildPanel />
+            <PlacementHud />
             <MarketPanel />
             <BuildingModal />
             <FlowModal />
@@ -52,6 +55,7 @@ export default function App() {
             <ChangelogPanel />
             <AuditPanel />
             <AccountPanel />
+            <GridPanel />
             <AuthModal />
             <WelcomeCard />
             <VictoryModal />

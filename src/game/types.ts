@@ -114,6 +114,8 @@ export interface Building {
     slots?: StoreSlot[];
     extraSpent?: Partial<Record<'frame' | 'glue' | 'tools', number>>;
     nextFuelConsumeAt?: number | null;
+    /** Законсервировано из-за неоплаченного содержания: не производит, не ест мощность, не стоит денег. */
+    mothballed?: boolean;
 }
 
 export interface Recipe {
@@ -132,6 +134,8 @@ export interface Stats {
     produced: Record<ItemType, number>;
     earned: number;
     spentUpkeep: number;
+    /** Накопленный долг по содержанию. */
+    debt?: number;
     startedAt: number;
 }
 

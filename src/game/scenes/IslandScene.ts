@@ -17,7 +17,7 @@ import type { FlowWork } from '../flowNetwork';
 import { playerDamage, playerSpeedMul, robotSpeedMul, haulerCarry } from '../skills';
 import { computeBonuses } from '../bonuses';
 import { extraCost as getExtraCost, extraCostLabel } from '../buildingCosts';
-import { resolveGrid, drawOf, fmtW } from '../power';
+import { resolveGrid, drawOf, isWorking, fmtW } from '../power';
 import { TECH_BY_ID } from '../techs';
 import { generateAllTextures, SPIN_DETAIL, PULSE_DETAIL, SMOKE_TYPES } from '../sprites';
 import { useGameStore, buildingAt, isTerminalCell } from '../../state/store';
@@ -217,7 +217,10 @@ export class IslandScene extends Phaser.Scene {
         this.input.keyboard?.on('keydown-X', () => { const s = useGameStore.getState(); s.setTool(s.tool?.kind === 'demolish' ? null : { kind: 'demolish' }); this.clearGhost(); });
 
         this.unsub = useGameStore.subscribe((s, prev) => {
-            if (s.tool !== prev.tool) { this.clearGhost(); this.painting = false; }
+            if (s.tool !== prev.tool) {
+                this.clearGhost(); this.painting = false;
+                if (s.tool) this.drawGhost(this.hoverCell);
+            }
             if (s.marketRequest !== prev.marketRequest) this.openMarket();
             if (s.worldKey !== prev.worldKey) { this.scene.restart(); return; }
 
@@ -262,8 +265,7 @@ export class IslandScene extends Phaser.Scene {
         const events = st.tick(now);
         const bon = computeBonuses(st.buildings, st.techs, st.skills, now);
         const mods = { supplyMul: bon.supplyMul, drawMul: bon.drawMul, batteryBonus: bon.batteryBonus };
-        const wants = new Set(st.buildings.filter((b) => isBuilt(b)).map((b) => b.id));
-        const grid = resolveGrid(st.buildings, mods, st.energy, 1, now, wants);
+        const grid = resolveGrid(st.buildings, mods, st.energy, 1, now);
 
         this.playerSprite.setFlipX(Math.cos(this.aim) < 0);
         this.tool.setText(st.mode === 'break' ? '⛏️' : '🖱️');
@@ -282,6 +284,7 @@ export class IslandScene extends Phaser.Scene {
         this.collectUnderPlayer();
         this.drawFlow(now, bon.belt, bon.slotCap);
         this.runTowers(now, bon.towerSpeed);
+        if (st.tool) this.drawGhost(this.hoverCell);
 
         this.buildingSprites.forEach((sp) => { if (sp.spinner) sp.spinner.rotation += delta * 0.0032 * bon.prod; });
 
@@ -407,6 +410,12 @@ export class IslandScene extends Phaser.Scene {
                 continue;
             }
             const rawDraw = drawOf(b.type, b.boosts);
+            if (rawDraw > 0 && !isWorking(b)) {
+                s.bar.clear();
+                const out = (Object.keys(b.output) as ItemType[]).reduce((a, k) => a + (b.output[k] ?? 0), 0);
+                s.status.setText(out > 0 ? '📤' + out : '💤').setColor('#5a6b82').setVisible(true);
+                continue;
+            }
             if (rawDraw > 0 && !grid.powered.has(b.id)) {
                 s.bar.clear();
                 s.status.setText('🔌❗').setColor('#ff8a8a').setVisible(true);
@@ -422,13 +431,12 @@ export class IslandScene extends Phaser.Scene {
             if (b.cycleStartedAt !== null) {
                 const t = Math.min(1, (now - b.cycleStartedAt) / (recipe.ms / (speedOf(b) * bon.prod)));
                 this.drawBar(s, b, t, 0x63b3ed);
-                s.status.setVisible(false);
+                s.status.setText('⚡' + fmtW(Math.round(rawDraw * bon.drawMul))).setColor('#f6ad55').setVisible(true);
             } else {
                 s.bar.clear();
                 const out = (Object.keys(b.output) as ItemType[]).reduce((a, k) => a + (b.output[k] ?? 0), 0);
                 const idle = !has(b.input, recipe.in) || outputFull(b, recipe);
-                s.status.setText(out > 0 ? '📤' + out : idle ? '❗' : '⚡' + fmtW(Math.round(rawDraw * bon.drawMul)))
-                    .setColor('#9ff5ec').setVisible(true);
+                s.status.setText(out > 0 ? '📤' + out : idle ? '❗' : '').setColor('#9ff5ec').setVisible(out > 0 || idle);
             }
         }
     }
@@ -694,7 +702,7 @@ export class IslandScene extends Phaser.Scene {
         if (kind === 'belt' && st.belts[k]) return null;
         if (this.blocked.has(k)) return 'занято зданием или ресурсом';
         if (st.playerCell.x === cell.x && st.playerCell.y === cell.y) return 'ты стоишь здесь';
-        const price = kind === 'belt' ? BELT.price : SPLITTER.price;
+        const price = kind === 'belt' ? BELT.price : st.belts[k] ? SPLITTER.price - BELT.refund : SPLITTER.price;
         if (st.money < price) return 'мало монет · нужно ' + price + ' 💰';
         return null;
     }
@@ -729,9 +737,40 @@ export class IslandScene extends Phaser.Scene {
         this.lastPaint = cell;
     }
 
+    /** Тройник ставится прямо на ленту: лента разбирается, направление наследуется. */
     private placeSplitter(cell: Coord): void {
         const st = useGameStore.getState();
         const p = toPixel(cell);
+        const k = key(cell);
+        const belt = st.belts[k];
+
+        if (belt) {
+            const issue = this.flowIssue(cell, 'splitter');
+            if (issue) {
+                this.floatText(p.x, p.y - 18, '⛔ ' + issue, '#ff8a8a', 11);
+                sfx.error();
+                return;
+            }
+            const dir = belt.dir;
+            const cargo = belt.item;
+            st.demolishAt(cell.x, cell.y);
+            const ok = useGameStore.getState().placeSplitter(cell.x, cell.y);
+            if (!ok) {
+                this.floatText(p.x, p.y - 18, '⛔ не хватило монет на замену', '#ff8a8a', 11);
+                sfx.error();
+                return;
+            }
+            useGameStore.getState().setSplitterDir(k, dir);
+            this.burst(p.x, p.y, 0x9fd8ff, 14);
+            this.ring(p.x, p.y, 0x9fd8ff, 6);
+            this.cameras.main.shake(70, 0.0018);
+            this.floatText(p.x, p.y - 18, '🔀 лента → тройник · −' + (SPLITTER.price - BELT.refund) + ' 💰', '#9fd8ff', 12);
+            if (cargo) this.floatText(p.x, p.y - 34, ITEMS[cargo].icon + ' груз в рюкзак', '#f6ad55', 10);
+            sfx.place();
+            this.drawGhost(cell);
+            return;
+        }
+
         if (st.placeSplitter(cell.x, cell.y)) {
             sfx.place(); this.burst(p.x, p.y, 0x9fd8ff, 10); this.cameras.main.shake(60, 0.0015); this.drawGhost(cell); return;
         }
@@ -1268,10 +1307,12 @@ export class IslandScene extends Phaser.Scene {
         if (!st.tool) { this.ghostLabel.setVisible(false); this.hidePreview(); return; }
         const a = toPixel(cell);
         const half = TILE_SIZE / 2;
+        const now = Date.now();
+        const pulse = 0.55 + 0.35 * Math.abs(Math.sin(now / 320));
 
         if (st.tool.kind === 'tunnel') {
             this.hidePreview();
-            const bon = computeBonuses(st.buildings, st.techs, st.skills, Date.now());
+            const bon = computeBonuses(st.buildings, st.techs, st.skills, now);
             const draft = st.tunnelDraft;
             if (draft) {
                 const d0 = toPixel(draft);
@@ -1279,13 +1320,17 @@ export class IslandScene extends Phaser.Scene {
                 const dir: Dir = cell.x > draft.x ? 'E' : cell.x < draft.x ? 'W' : cell.y > draft.y ? 'S' : 'N';
                 const aligned = (dir === 'E' || dir === 'W') ? draft.y === cell.y : draft.x === cell.x;
                 const ok = dist > 0 && dist <= bon.tunnelRange && aligned;
+                this.ghost.fillStyle(0x000000, 0.3);
+                this.ghost.fillCircle(d0.x + 3, d0.y + 4, half - 2);
                 this.ghost.lineStyle(2, ok ? 0xb794f4 : 0xe53e3e, 0.9);
                 this.ghost.lineBetween(d0.x, d0.y, a.x, a.y);
                 this.ghost.strokeCircle(d0.x, d0.y, half - 2);
                 this.ghost.strokeCircle(a.x, a.y, half - 2);
                 this.setGhostLabel(a.x, a.y - half - 6, ok ? '🕳️ ' + dist + ' кл. · ' + TUNNEL.price + '💰' : '⛔ до ' + bon.tunnelRange + ' клеток по прямой', ok);
             } else {
-                this.ghost.lineStyle(2, 0xb794f4, 0.9);
+                this.ghost.fillStyle(0x000000, 0.3);
+                this.ghost.fillCircle(a.x + 3, a.y + 4, half - 2);
+                this.ghost.lineStyle(2, 0xb794f4, pulse);
                 this.ghost.strokeCircle(a.x, a.y, half - 2);
                 this.ghost.fillStyle(0xb794f4, 0.2);
                 this.ghost.fillCircle(a.x, a.y, half - 2);
@@ -1302,7 +1347,9 @@ export class IslandScene extends Phaser.Scene {
             const b = buildingAt(st.buildings, cell.x, cell.y);
             const refund = belt ? BELT.refund : split ? SPLITTER.refund : tun ? TUNNEL.refund : b ? Math.round(BUILDINGS[b.type].price * DEMOLISH_REFUND) : 0;
             const hit = !!belt || !!split || !!tun || !!b;
-            this.ghost.lineStyle(2, hit ? 0xff5a5a : 0x5a6b82, 0.95);
+            this.ghost.fillStyle(0x000000, 0.32);
+            this.ghost.fillRect(a.x - half + 3, a.y - half + 4, TILE_SIZE, TILE_SIZE);
+            this.ghost.lineStyle(2, hit ? 0xff5a5a : 0x5a6b82, pulse);
             this.ghost.strokeRect(a.x - half, a.y - half, TILE_SIZE, TILE_SIZE);
             if (hit) {
                 this.ghost.fillStyle(0xff5a5a, 0.18);
@@ -1318,7 +1365,7 @@ export class IslandScene extends Phaser.Scene {
             this.hidePreview();
             const kind = st.tool.kind;
             if (isTerminalCell(cell.x, cell.y)) {
-                this.ghost.lineStyle(2, 0x7ef0b2, 0.95);
+                this.ghost.lineStyle(2, 0x7ef0b2, pulse);
                 this.ghost.strokeRect(a.x - half, a.y - half, TILE_SIZE, TILE_SIZE);
                 this.ghost.fillStyle(0x7ef0b2, 0.22);
                 this.ghost.fillRect(a.x - half, a.y - half, TILE_SIZE, TILE_SIZE);
@@ -1327,10 +1374,13 @@ export class IslandScene extends Phaser.Scene {
             }
             const issue = this.flowIssue(cell, kind);
             const ok = issue === null;
+            const replaces = kind === 'splitter' && !!st.belts[key(cell)];
             const col = ok ? (kind === 'splitter' ? 0x9fd8ff : 0x4fd1c5) : 0xe53e3e;
+            this.ghost.fillStyle(0x000000, 0.34);
+            this.ghost.fillRect(a.x - half + 4, a.y - half + 5, TILE_SIZE - 2, TILE_SIZE - 2);
             this.ghost.fillStyle(col, 0.22);
             this.ghost.fillRect(a.x - half + 1, a.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-            this.ghost.lineStyle(2, col, 0.95);
+            this.ghost.lineStyle(2, col, pulse);
             this.ghost.strokeRect(a.x - half + 1, a.y - half + 1, TILE_SIZE - 2, TILE_SIZE - 2);
             const v = DIR_VEC[st.beltDir];
             if (kind === 'belt') {
@@ -1347,9 +1397,16 @@ export class IslandScene extends Phaser.Scene {
                 }
                 this.ghost.fillStyle(col, 1); this.ghost.fillCircle(a.x, a.y, 3);
             }
-            const price = kind === 'belt' ? BELT.price : SPLITTER.price;
-            this.setGhostLabel(a.x, a.y - half - 6,
-                ok ? (kind === 'belt' ? '🔗 лента · забор сзади' : '🔀 тройник') + ' · ' + price + ' 💰 · F поворот' : '⛔ ' + issue, ok);
+            const price = kind === 'belt' ? BELT.price : replaces ? SPLITTER.price - BELT.refund : SPLITTER.price;
+            this.setGhostLabel(
+                a.x, a.y - half - 6,
+                ok
+                    ? replaces
+                        ? '🔀 заменит ленту · ' + price + ' 💰'
+                        : (kind === 'belt' ? '🔗 лента · забор сзади' : '🔀 тройник') + ' · ' + price + ' 💰 · F поворот'
+                    : '⛔ ' + issue,
+                ok,
+            );
             return;
         }
 
@@ -1358,24 +1415,53 @@ export class IslandScene extends Phaser.Scene {
         const issue = this.buildIssue(type, cell);
         const ok = issue === null;
         const w = cfg.w * TILE_SIZE; const h = cfg.h * TILE_SIZE;
-        const cx = a.x - half + w / 2; const cy = a.y - half + h / 2;
-        this.ghost.fillStyle(ok ? 0x48bb78 : 0xe53e3e, 0.32);
-        this.ghost.fillRect(a.x - half, a.y - half, w, h);
-        this.ghost.lineStyle(2, ok ? 0x48bb78 : 0xe53e3e, 0.9);
-        this.ghost.strokeRect(a.x - half, a.y - half, w, h);
+        const left = a.x - half; const top = a.y - half;
+        const cx = left + w / 2; const cy = top + h / 2;
+
+        // объёмная тень под будущим зданием
+        this.ghost.fillStyle(0x000000, 0.42);
+        this.ghost.fillRect(left + 5, top + 7, w, h);
+        this.ghost.fillStyle(0x000000, 0.22);
+        this.ghost.fillRect(left + 9, top + 12, w, h);
+
+        this.ghost.fillStyle(ok ? 0x48bb78 : 0xe53e3e, 0.26);
+        this.ghost.fillRect(left, top, w, h);
+
+        for (const c of footprint(type, cell.x, cell.y)) {
+            const cp = toPixel(c);
+            this.ghost.lineStyle(1, ok ? 0x9ff5ec : 0xffb3b3, 0.35);
+            this.ghost.strokeRect(cp.x - half + 2, cp.y - half + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        }
+
+        this.ghost.lineStyle(2, ok ? 0x7ef0b2 : 0xff8a8a, pulse);
+        this.ghost.strokeRect(left, top, w, h);
+
+        const br = Math.min(10, w / 3, h / 3);
+        this.ghost.lineStyle(3, ok ? 0xffd700 : 0xff8a8a, 0.95);
+        this.ghost.lineBetween(left, top, left + br, top);
+        this.ghost.lineBetween(left, top, left, top + br);
+        this.ghost.lineBetween(left + w, top, left + w - br, top);
+        this.ghost.lineBetween(left + w, top, left + w, top + br);
+        this.ghost.lineBetween(left, top + h, left + br, top + h);
+        this.ghost.lineBetween(left, top + h, left, top + h - br);
+        this.ghost.lineBetween(left + w, top + h, left + w - br, top + h);
+        this.ghost.lineBetween(left + w, top + h, left + w, top + h - br);
+
         const tex = 'building_' + type;
         if (ok && this.textures.exists(tex)) {
             if (!this.ghostPreview) this.ghostPreview = this.add.image(cx, cy, tex).setDepth(19);
-            this.ghostPreview.setTexture(tex).setPosition(cx, cy).setAlpha(0.5).setVisible(true);
+            this.ghostPreview.setTexture(tex).setPosition(cx, cy).setAlpha(0.55).setVisible(true);
         } else this.hidePreview();
-        for (const c of footprint(type, cell.x, cell.y)) {
-            const cp = toPixel(c);
-            this.ghost.lineStyle(1, ok ? 0x9ff5ec : 0xffb3b3, 0.3);
-            this.ghost.strokeRect(cp.x - half + 2, cp.y - half + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-        }
+
         const extra = extraCostLabel(type);
-        this.setGhostLabel(a.x + (w - TILE_SIZE) / 2, a.y - half - 6,
-            ok ? cfg.icon + ' ' + cfg.name + ' · ' + cfg.w + '×' + cfg.h + (extra ? ' · ' + extra : '') : '⛔ ' + issue, ok);
+        const price = Math.round(cfg.price * (1 - computeBonuses(st.buildings, st.techs, st.skills, now).buildDiscount));
+        this.setGhostLabel(
+            cx, top - 8,
+            ok
+                ? cfg.icon + ' ' + cfg.name + ' · ' + cfg.w + '×' + cfg.h + ' · ' + price + '💰' + (extra ? ' · ' + extra : '')
+                : '⛔ ' + issue,
+            ok,
+        );
     }
 
     private addBuildingSprite(b: Building): void {

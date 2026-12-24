@@ -13,6 +13,7 @@ import type { FlowWork } from './flowNetwork';
 import { computeBonuses, familySpeed } from './bonuses';
 import { resolveGrid, batteryCap, drawOf } from './power';
 import type { Grid } from './power';
+import { mothballSet, DEBT_REPAY_SHARE, crisisLevel, fullUpkeep } from './budget';
 
 export interface EconomyState {
     money: number;
@@ -49,6 +50,10 @@ export type TickEvent =
     | { kind: 'stored'; count: number }
     | { kind: 'income'; amount: number }
     | { kind: 'upkeep'; amount: number }
+    | { kind: 'debt'; amount: number; total: number }
+    | { kind: 'repay'; amount: number; left: number }
+    | { kind: 'mothball'; count: number }
+    | { kind: 'revive'; count: number }
     | { kind: 'brownout' }
     | { kind: 'researched'; id: TechId }
     | { kind: 'levelup'; level: number };
@@ -143,9 +148,30 @@ export function questProgress(
 export function tick(s: EconomyState, now: number): { patch: Partial<EconomyState> | null; events: TickEvent[] } {
     const events: TickEvent[] = [];
     let changed = false;
-    const bon = computeBonuses(s.buildings, s.techs, s.skills, now);
+    let stats = s.stats;
 
     const buildings = s.buildings.map((b) => ({ ...b, slots: b.slots ? b.slots.map((x) => ({ ...x })) : undefined }));
+
+    // Консервация по долгу: дорогие постройки встают, добыча и склады живут.
+    const debtNow = stats.debt ?? 0;
+    const offline = mothballSet(buildings, debtNow);
+    let newlyOff = 0;
+    let newlyOn = 0;
+    for (const b of buildings) {
+        const off = offline.has(b.id);
+        if (off && !b.mothballed) newlyOff++;
+        if (!off && b.mothballed) newlyOn++;
+        if (b.mothballed !== off) {
+            b.mothballed = off;
+            if (off) b.cycleStartedAt = null;
+            changed = true;
+        }
+    }
+    if (newlyOff > 0) events.push({ kind: 'mothball', count: newlyOff });
+    if (newlyOn > 0) events.push({ kind: 'revive', count: newlyOn });
+
+    const bon = computeBonuses(buildings, s.techs, s.skills, now);
+
     const inventory = { ...s.inventory };
     let money = s.money;
     let belts: Record<string, Belt> = {};
@@ -166,10 +192,9 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         }
     }
 
-    // Топливо генераторов
     for (const b of buildings) {
         const f = FUEL_GENERATORS[b.type];
-        if (!f || !isBuilt(b)) continue;
+        if (!f || !isBuilt(b) || b.mothballed) continue;
         const nextAt = b.nextFuelConsumeAt ?? 0;
         if (now < nextAt) continue;
         const stored = storedTotal(buildings);
@@ -200,13 +225,12 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         changed = true;
     }
 
-    // Кто хочет работать
     const wants = new Set<string>();
     for (const b of buildings) {
-        if (!isBuilt(b)) continue;
+        if (!isBuilt(b) || b.mothballed) continue;
         const r = RECIPES[b.type];
         if (!r) { if (drawOf(b.type, b.boosts) > 0) wants.add(b.id); continue; }
-        if (has(b.input, r.in) && !outputFull(b, r)) wants.add(b.id);
+        if (b.cycleStartedAt !== null || (has(b.input, r.in) && !outputFull(b, r))) wants.add(b.id);
     }
 
     const dtSec = Math.max(0, (now - s.lastEnergyAt) / 1000);
@@ -215,7 +239,7 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         { supplyMul: bon.supplyMul, drawMul: bon.drawMul, batteryBonus: bon.batteryBonus },
         s.energy, dtSec, now, wants,
     );
-    let energy = grid.charge;
+    const energy = grid.charge;
     const lastEnergyAt = now;
     if (energy !== s.energy) changed = true;
     if (grid.brownout) events.push({ kind: 'brownout' });
@@ -225,7 +249,7 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
 
     for (const b of buildings) {
         const recipe = RECIPES[b.type];
-        if (!recipe || now < b.startedAt + b.buildMs) continue;
+        if (!recipe || now < b.startedAt + b.buildMs || b.mothballed) continue;
         const live = grid.powered.has(b.id);
         const ms = recipe.ms / (speedOf(b) * bon.prod * familySpeed(b.type, s.skills));
         const extra = yieldBonus(b);
@@ -279,7 +303,6 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
 
     let lastIncomeAt = s.lastIncomeAt;
     let lastUpkeepAt = s.lastUpkeepAt;
-    let stats = s.stats;
 
     if (bon.income > 0) {
         let guard = 0;
@@ -293,15 +316,29 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
         }
     } else if (now - lastIncomeAt >= 60000) { lastIncomeAt = now; changed = true; }
 
-    if (bon.upkeep > 0) {
+    let debt = debtNow;
+    if (bon.upkeep > 0 || debt > 0) {
         let guard = 0;
         while (now - lastUpkeepAt >= 60000 && guard < 720) {
             lastUpkeepAt += 60000;
-            const amount = Math.round(bon.upkeep);
-            const paid = Math.min(money, amount);
+            const due = Math.round(bon.upkeep);
+            const paid = Math.min(money, due);
             money -= paid;
-            stats = { ...stats, spentUpkeep: (stats.spentUpkeep ?? 0) + paid };
-            events.push({ kind: 'upkeep', amount: paid });
+            if (paid > 0) events.push({ kind: 'upkeep', amount: paid });
+            const unpaid = due - paid;
+            if (unpaid > 0) {
+                debt += unpaid;
+                events.push({ kind: 'debt', amount: unpaid, total: debt });
+            }
+            if (debt > 0 && money > 0) {
+                const repay = Math.min(debt, Math.floor(money * DEBT_REPAY_SHARE));
+                if (repay > 0) {
+                    money -= repay;
+                    debt -= repay;
+                    events.push({ kind: 'repay', amount: repay, left: debt });
+                }
+            }
+            stats = { ...stats, spentUpkeep: (stats.spentUpkeep ?? 0) + paid, debt };
             changed = true;
             guard++;
         }
@@ -356,4 +393,4 @@ export function tick(s: EconomyState, now: number): { patch: Partial<EconomyStat
     };
 }
 
-export { SELL_IMPACT, RENEWABLE_GENERATORS };
+export { SELL_IMPACT, RENEWABLE_GENERATORS, crisisLevel, fullUpkeep };

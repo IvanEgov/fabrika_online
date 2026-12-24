@@ -23,9 +23,9 @@ import './ui-extras.css';
 const MQ = '(max-width: 900px)';
 
 const CATS: { id: MobileCat; icon: string; name: string; color: string }[] = [
+    { id: 'flow', icon: '🔗', name: 'Лента', color: '#4fd1c5' },
     { id: 'extract', icon: '⛏️', name: 'Добыча', color: BUILDING_CATEGORIES.extract.color },
     { id: 'production', icon: '🏭', name: 'Цеха', color: BUILDING_CATEGORIES.production.color },
-    { id: 'flow', icon: '🔗', name: 'Ленты', color: '#4fd1c5' },
     { id: 'storage', icon: '📦', name: 'Склады', color: BUILDING_CATEGORIES.storage.color },
     { id: 'energy', icon: '⚡', name: 'Энергия', color: BUILDING_CATEGORIES.energy.color },
     { id: 'science', icon: '🔬', name: 'Наука', color: BUILDING_CATEGORIES.science.color },
@@ -55,6 +55,7 @@ export function MobileShell() {
     const setShopOpen = useUIStore((s) => s.setShopOpen);
     const setChangelogOpen = useUIStore((s) => s.setChangelogOpen);
     const setAuditOpen = useUIStore((s) => s.setAuditOpen);
+    const setGridOpen = useUIStore((s) => s.setGridOpen);
 
     const money = useGameStore((s) => s.money);
     const energy = useGameStore((s) => s.energy);
@@ -78,7 +79,6 @@ export function MobileShell() {
     const questIndex = useGameStore((s) => s.questIndex);
     const stats = useGameStore((s) => s.stats);
     const research = useGameStore((s) => s.research);
-    const cloudBusy = useGameStore((s) => s.cloudBusy);
 
     const setMode = useGameStore((s) => s.setMode);
     const setTool = useGameStore((s) => s.setTool);
@@ -96,17 +96,22 @@ export function MobileShell() {
 
     const playerName = useAuthStore((s) => s.name);
     const user = useAuthStore((s) => s.user);
+    const worldOwner = useAuthStore((s) => s.worldOwner);
+    const switching = useAuthStore((s) => s.switching);
     const cloudSync = useAuthStore((s) => s.cloudSync);
     const setCloudSync = useAuthStore((s) => s.setCloudSync);
     const setAuthOpen = useAuthStore((s) => s.setModalOpen);
-    const logout = useAuthStore((s) => s.logoutAndClear);
+    const logoutAndClear = useAuthStore((s) => s.logoutAndClear);
+    const switchAccount = useAuthStore((s) => s.switchAccount);
     const syncNow = useAuthStore((s) => s.syncNow);
+    const loadFromCloud = useAuthStore((s) => s.loadFromCloud);
     const syncing = useAuthStore((s) => s.syncing);
     const lastSyncAt = useAuthStore((s) => s.lastSyncAt);
     const rename = useAuthStore((s) => s.rename);
 
     const [nameDraft, setNameDraft] = useState('');
     const [editingName, setEditingName] = useState(false);
+    const [leaving, setLeaving] = useState(false);
 
     useEffect(() => {
         const mq = window.matchMedia(MQ);
@@ -126,6 +131,7 @@ export function MobileShell() {
     const mods = { supplyMul: bon.supplyMul, drawMul: bon.drawMul, batteryBonus: bon.batteryBonus };
     const supply = supplyOf(buildings, mods, now);
     const grid = resolveGrid(buildings, mods, energy, 1, now, new Set(buildings.map((b) => b.id)));
+    const deficit = Math.max(0, grid.demand - supply);
 
     const quest = questIndex < QUESTS.length ? QUESTS[questIndex] : null;
     const questCur = quest ? Math.min(quest.target, questProgress(quest, { stats, buildings, belts, robots, level, money, islandRadius, techs }, now)) : 0;
@@ -137,6 +143,8 @@ export function MobileShell() {
     const towerCount = buildings.filter((b) => TOWERS[b.type] !== undefined).length;
     const net = bon.income - bon.upkeep;
     const tunnelUnlocked = techs.includes('mechanics');
+    const owned = !!user && worldOwner === user.uid;
+    const busy = syncing || switching || leaving;
 
     const buildList = useMemo(() => {
         if (cat === 'flow' || cat === 'robots') return [] as BuildingType[];
@@ -160,11 +168,22 @@ export function MobileShell() {
     };
     const openModal = (fn: () => void) => { unlockAudio(); setTab(null); fn(); sfx.open(); };
 
+    const doLogout = async () => {
+        if (!window.confirm('Выйти? Остров сохранится в облако, экран начнётся заново.')) return;
+        setLeaving(true);
+        try { await logoutAndClear(); setTab(null); } finally { setLeaving(false); }
+    };
+    const doSwitch = async () => {
+        if (!window.confirm('Сменить аккаунт? Текущий остров сохранится.')) return;
+        setLeaving(true);
+        try { setTab(null); await switchAccount(); } finally { setLeaving(false); }
+    };
+
     const toolLabel = tool
         ? tool.kind === 'build' ? BUILDINGS[tool.type].icon + ' ' + BUILDINGS[tool.type].name
             : tool.kind === 'belt' ? '🔗 ' + DIR_ARROW[beltDir]
                 : tool.kind === 'splitter' ? '🔀 ' + DIR_ARROW[beltDir]
-                    : tool.kind === 'tunnel' ? (tunnelDraft ? '🕳️ выбери выход' : '🕳️ вход')
+                    : tool.kind === 'tunnel' ? (tunnelDraft ? '🕳️ выход' : '🕳️ вход')
                         : '🗑 Снос'
         : null;
 
@@ -211,7 +230,7 @@ export function MobileShell() {
 
                 <div className="m-name">
                     <span className="who">{user ? '👤 ' + (playerName || 'Игрок') : '🔐 Гость'}</span>
-                    <span className={'pw' + (grid.demand > supply ? ' bad' : '')}>⚡{fmtW(supply)} / 🔌{fmtW(grid.demand)}</span>
+                    <span className={'pw' + (deficit > 0 ? ' bad' : '')}>⚡{fmtW(supply)} / 🔌{fmtW(grid.demand)}</span>
                 </div>
 
                 {quest ? (
@@ -282,25 +301,34 @@ export function MobileShell() {
                                         <span className="m-card-meta">{tunnelUnlocked ? TUNNEL.price + '💰 · ' + bon.tunnelRange + 'кл' : '🔬 Механика'}</span>
                                     </button>
                                     <div className="m-note">
-                                        Лента берёт груз <b>со спины</b>. Тоннель проходит <b>под</b> зданиями и лентами: тапни вход, затем выход по прямой до {bon.tunnelRange} клеток.
+                                        Лента берёт груз <b>со спины</b>. Тоннель идёт <b>под</b> зданиями: тапни вход, затем выход по прямой до {bon.tunnelRange} клеток.
                                     </div>
                                 </>
                             )}
 
-                            {cat === 'robots' && (['breaker', 'hauler'] as RobotKind[]).map((k) => {
-                                const cfg = ROBOTS[k];
-                                const count = robots.filter((r) => r.kind === k).length;
-                                const max = count >= cfg.max + bon.robotMax;
-                                const price = robotPrice(k, count);
-                                return (
-                                    <button key={k} className="m-card" disabled={max || money < price}
-                                        onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}>
-                                        <span className="m-card-ico">{cfg.badge}</span>
-                                        <span className="m-card-name">{cfg.name}{count > 0 ? ' ×' + count : ''}</span>
-                                        <span className="m-card-meta">{max ? 'МАКС' : price + '💰'}</span>
+                            {cat === 'robots' && (
+                                <>
+                                    {(['breaker', 'hauler'] as RobotKind[]).map((k) => {
+                                        const cfg = ROBOTS[k];
+                                        const count = robots.filter((r) => r.kind === k).length;
+                                        const max = count >= cfg.max + bon.robotMax;
+                                        const price = robotPrice(k, count);
+                                        return (
+                                            <button key={k} className="m-card" disabled={max || money < price}
+                                                onClick={() => { unlockAudio(); if (buyRobot(k)) sfx.robot(); else sfx.error(); }}>
+                                                <span className="m-card-ico">{cfg.badge}</span>
+                                                <span className="m-card-name">{cfg.name}{count > 0 ? ' ×' + count : ''}</span>
+                                                <span className="m-card-meta">{max ? 'МАКС' : price + '💰'}</span>
+                                            </button>
+                                        );
+                                    })}
+                                    <button className="m-card locked" disabled>
+                                        <span className="m-card-ico">🔒</span>
+                                        <span className="m-card-name">Воины</span>
+                                        <span className="m-card-meta">скоро</span>
                                     </button>
-                                );
-                            })}
+                                </>
+                            )}
 
                             {cat !== 'flow' && cat !== 'robots' && buildList.map((t) => {
                                 const cfg = BUILDINGS[t];
@@ -375,16 +403,29 @@ export function MobileShell() {
                             <button className="m-tool close" onClick={closeSheet}>✕</button>
                         </div>
                         <div className="m-list">
-                            <div className="m-row">
+                            <div className={'m-row' + (deficit > 0 ? ' cur' : '')} style={deficit > 0 ? { borderColor: '#ff8a8a' } : undefined}>
                                 <span className="m-row-ico">⚡</span>
                                 <div className="m-row-body">
-                                    <div className="m-row-title">Энергосеть</div>
-                                    <div className="m-row-sub">Выработка {fmtW(supply)} · потребление {fmtW(grid.demand)} · батарея {energy.toFixed(1)}/{grid.cap} Вт·ч</div>
-                                    <div className="m-mini"><i className={grid.demand > supply ? 'q' : 'e'} style={{ width: Math.min(100, supply > 0 ? (grid.demand / supply) * 100 : 100) + '%', background: grid.demand > supply ? '#ff8a8a' : undefined }} /></div>
+                                    <div className="m-row-title">Энергосеть и бюджет</div>
+                                    <div className="m-row-sub">
+                                        Выработка {fmtW(supply)} · потребление {fmtW(grid.demand)} · батарея {energy.toFixed(1)}/{grid.cap} Вт·ч
+                                        {deficit > 0 ? ' · ДЕФИЦИТ ' + fmtW(deficit) : ''}
+                                    </div>
+                                </div>
+                                <div className="m-row-right">
+                                    <button className="m-mini-btn" onClick={() => openModal(() => setGridOpen(true))}>Разбор</button>
+                                </div>
+                            </div>
+
+                            <div className="m-row">
+                                <span className="m-row-ico">🔋</span>
+                                <div className="m-row-body">
+                                    <div className="m-row-title">Заряд батареи</div>
+                                    <div className="m-row-sub">+{ENERGY_PACK.amount} Вт·ч за {ENERGY_PACK.price} 💰</div>
                                 </div>
                                 <div className="m-row-right">
                                     <button className="m-mini-btn" disabled={money < ENERGY_PACK.price || energy >= grid.cap}
-                                        onClick={() => { unlockAudio(); if (buyEnergy()) sfx.buy(); else sfx.error(); }}>🔋+{ENERGY_PACK.amount}</button>
+                                        onClick={() => { unlockAudio(); if (buyEnergy()) sfx.buy(); else sfx.error(); }}>Зарядить</button>
                                 </div>
                             </div>
 
@@ -392,7 +433,7 @@ export function MobileShell() {
                                 <span className="m-row-ico">💰</span>
                                 <div className="m-row-body">
                                     <div className="m-row-title">Баланс в минуту</div>
-                                    <div className="m-row-sub">Доход {bon.income} · содержание {bon.upkeep} · итого {net >= 0 ? '+' : ''}{net} 💰</div>
+                                    <div className="m-row-sub">Доход {bon.income} · содержание {bon.upkeep}</div>
                                 </div>
                                 <div className="m-row-right"><b style={{ color: net >= 0 ? '#7ef0b2' : '#ff8a8a' }}>{net >= 0 ? '+' : ''}{net}</b></div>
                             </div>
@@ -424,7 +465,12 @@ export function MobileShell() {
                                 <span className="m-row-ico">👤</span>
                                 <div className="m-row-body">
                                     <div className="m-row-title">{user ? (playerName || 'Игрок') : 'Вход в аккаунт'}</div>
-                                    <div className="m-row-sub">{user ? (syncing ? 'Синхронизация…' : lastSyncAt ? 'Сохранено ' + new Date(lastSyncAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : 'Облако готово') : 'Имя и облачные сохранения'}</div>
+                                    <div className="m-row-sub">
+                                        {user
+                                            ? (switching ? 'Смена мира…' : syncing ? 'Синхронизация…' : lastSyncAt ? 'Сохранено ' + new Date(lastSyncAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : 'Облако готово')
+                                            : 'Имя и облачные сохранения'}
+                                        {user && !owned ? ' · ⚠ чужой остров' : ''}
+                                    </div>
                                     {editingName && (
                                         <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
                                             <input className="name-edit" value={nameDraft} maxLength={24} onChange={(e) => setNameDraft(e.target.value)} />
@@ -443,16 +489,43 @@ export function MobileShell() {
                             </div>
 
                             {user && (
-                                <div className="m-row">
-                                    <span className="m-row-ico">💾</span>
-                                    <div className="m-row-body">
-                                        <div className="m-row-title">Синхронизация</div>
-                                        <div className="m-row-sub">Авто каждые 15 с и при закрытии</div>
+                                <>
+                                    <div className="m-row">
+                                        <span className="m-row-ico">💾</span>
+                                        <div className="m-row-body">
+                                            <div className="m-row-title">Облако</div>
+                                            <div className="m-row-sub">Авто каждые 15 с и при закрытии</div>
+                                        </div>
+                                        <div className="m-row-right">
+                                            <button className="m-mini-btn" disabled={busy || !owned} onClick={() => { unlockAudio(); void syncNow(); }}>{syncing ? '⏳' : '⬆'}</button>
+                                            <button className="m-mini-btn" disabled={busy} onClick={() => { unlockAudio(); void loadFromCloud(); }}>⬇</button>
+                                        </div>
                                     </div>
-                                    <div className="m-row-right">
-                                        <button className="m-mini-btn" disabled={cloudBusy || syncing} onClick={() => { unlockAudio(); void syncNow(); }}>{syncing ? '⏳' : '⬆'}</button>
+
+                                    <div className="m-row">
+                                        <span className="m-row-ico">🔄</span>
+                                        <div className="m-row-body">
+                                            <div className="m-row-title">Сменить аккаунт</div>
+                                            <div className="m-row-sub">Остров сохранится, экран очистится</div>
+                                        </div>
+                                        <div className="m-row-right">
+                                            <button className="m-mini-btn" disabled={busy} onClick={() => { unlockAudio(); void doSwitch(); }}>Сменить</button>
+                                        </div>
                                     </div>
-                                </div>
+
+                                    <div className="m-row">
+                                        <span className="m-row-ico">🚪</span>
+                                        <div className="m-row-body">
+                                            <div className="m-row-title">Выйти из аккаунта</div>
+                                            <div className="m-row-sub">Прогресс останется в облаке</div>
+                                        </div>
+                                        <div className="m-row-right">
+                                            <button className="m-mini-btn danger" disabled={busy} onClick={() => { unlockAudio(); void doLogout(); }}>
+                                                {leaving ? '⏳' : 'Выйти'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </>
                             )}
 
                             <div className="m-row">
@@ -478,14 +551,6 @@ export function MobileShell() {
                                 <div className="m-row-body"><div className="m-row-title">Магазин</div><div className="m-row-sub">Бусты и косметика</div></div>
                                 <div className="m-row-right"><button className="m-mini-btn" onClick={() => openModal(() => setShopOpen(true))}>Открыть</button></div>
                             </div>
-
-                            {user && (
-                                <div className="m-row">
-                                    <span className="m-row-ico">🚪</span>
-                                    <div className="m-row-body"><div className="m-row-title">Выйти</div><div className="m-row-sub">Прогресс останется в облаке</div></div>
-                                    <div className="m-row-right"><button className="m-mini-btn" onClick={() => { unlockAudio(); void logout(); }}>Выйти</button></div>
-                                </div>
-                            )}
 
                             <div className="m-row">
                                 <span className="m-row-ico">↺</span>

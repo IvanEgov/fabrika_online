@@ -10,6 +10,7 @@ import { isStorage, slotsOf, storedSum, storedCap, storedTotal } from '../game/s
 import { computeBonuses, buildingRole, roleSummary, familySpeed } from '../game/bonuses';
 import { countItem } from '../state/inventory';
 import { fmtW, drawOf } from '../game/power';
+import { isProtected } from '../game/budget';
 import { unlockAudio, sfx } from '../game/sound';
 import type { BoostType, ItemType } from '../game/types';
 
@@ -45,12 +46,15 @@ export function BuildingModal() {
     const techs = useGameStore((s) => s.techs);
     const skills = useGameStore((s) => s.skills);
     const nodes = useGameStore((s) => s.nodes);
+    const stats = useGameStore((s) => s.stats);
     const feed = useGameStore((s) => s.feedBuilding);
     const collect = useGameStore((s) => s.collectOutput);
     const setBoost = useGameStore((s) => s.setBoost);
     const setSlotFilter = useGameStore((s) => s.setSlotFilter);
     const slotToStock = useGameStore((s) => s.slotToStock);
     const stockToSlot = useGameStore((s) => s.stockToSlot);
+    const requestMarket = useGameStore((s) => s.requestMarket);
+    const demolishAt = useGameStore((s) => s.demolishAt);
 
     useEffect(() => {
         if (!id) return;
@@ -80,6 +84,7 @@ export function BuildingModal() {
     const rawDraw = drawOf(b.type, b.boosts);
     const draw = powerOf(b, bon.drawMul);
     const ammoHave = tower ? countItem('ammo') : 0;
+    const debt = stats.debt ?? 0;
     const nodesInRange = tower
         ? nodes.filter((n) => {
             const cx = b.x + (cfg.w - 1) / 2;
@@ -102,10 +107,55 @@ export function BuildingModal() {
                     <button className="ctl" onClick={() => setInside(null)}>✕</button>
                 </div>
 
+                {b.mothballed && (
+                    <div style={{
+                        padding: '11px 12px', borderRadius: 10,
+                        background: 'linear-gradient(150deg, rgba(155,44,44,0.4), rgba(16,25,42,0.9))',
+                        border: '1px solid #ff8a8a',
+                    }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 800, color: '#ffc9c9' }}>🔒 ЗАКОНСЕРВИРОВАНО</div>
+                        <div style={{ fontSize: 11.5, color: '#ffd9b0', lineHeight: 1.5, marginTop: 5 }}>
+                            Не хватает монет на содержание. Постройка остановлена: не производит, не потребляет
+                            мощность и не берёт {upkeepOf(b.type)} 💰/мин. Долг острова — {Math.ceil(debt).toLocaleString('ru-RU')} 💰.
+                        </div>
+                        <div style={{ fontSize: 11, color: '#9fb0c6', lineHeight: 1.5, marginTop: 4 }}>
+                            Продай продукцию или разбери лишние здания — как только долг начнёт таять, постройка оживёт сама.
+                        </div>
+                        <div style={{ display: 'flex', gap: 7, marginTop: 8 }}>
+                            <button className="trade-btn wide"
+                                onClick={() => { unlockAudio(); setInside(null); requestMarket(); }}>
+                                📡 На рынок
+                            </button>
+                            <button className="trade-btn wide"
+                                onClick={() => {
+                                    unlockAudio();
+                                    if (window.confirm('Снести ' + cfg.name + '? Вернётся половина стоимости и весь груз.')) {
+                                        const res = demolishAt(b.x, b.y);
+                                        if (res) sfx.remove(); else sfx.error();
+                                        setInside(null);
+                                    }
+                                }}>
+                                🗑 Снести · +{Math.round(cfg.price * (1 - bon.buildDiscount) * 0.5)} 💰
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 <div className="tech-costs">
                     {!isBuilt(b) && <StatRow label="Строится" value={Math.max(0, Math.ceil((b.startedAt + b.buildMs - now) / 1000)) + ' с'} tone="#f6ad55" />}
-                    {rawDraw > 0 && <StatRow label="Потребление мощности" value={'⚡ ' + fmtW(draw) + (b.boosts.includes('boost_eff') ? ' (эконом-ядро)' : '')} tone="#f6ad55" />}
-                    <StatRow label="Содержание" value={upkeepOf(b.type) + ' 💰/мин'} tone="#ff8a8a" />
+                    {rawDraw > 0 && (
+                        <StatRow
+                            label="Потребление мощности"
+                            value={b.mothballed ? '⚡ 0 Вт · стоит' : '⚡ ' + fmtW(draw) + (b.boosts.includes('boost_eff') ? ' (эконом-ядро)' : '')}
+                            tone={b.mothballed ? '#5a6b82' : '#f6ad55'}
+                        />
+                    )}
+                    <StatRow
+                        label="Содержание"
+                        value={b.mothballed ? '0 💰/мин · законсервировано' : upkeepOf(b.type) + ' 💰/мин'}
+                        tone={b.mothballed ? '#5a6b82' : '#ff8a8a'}
+                    />
+                    {isProtected(b.type) && <StatRow label="Защита от консервации" value="не отключается за долг" tone="#7ef0b2" />}
                 </div>
 
                 {gen && (
@@ -142,7 +192,7 @@ export function BuildingModal() {
                     <>
                         <div className="tech-block-title">Научный вклад</div>
                         <div className="tech-costs">
-                            <StatRow label="Ускоряет науку" value={'+' + Math.round(sci * 100) + '%'} tone="#b794f4" />
+                            <StatRow label="Ускоряет науку" value={b.mothballed ? 'стоит' : '+' + Math.round(sci * 100) + '%'} tone="#b794f4" />
                             <StatRow label="Общая скорость" value={'×' + bon.research.toFixed(2)} tone="#7ef0b2" />
                         </div>
                     </>
@@ -213,17 +263,22 @@ export function BuildingModal() {
                                 </div>
                             ))}
                         </div>
-                        <div className="inside-foot">Склад ещё и батарея: чем больше хранилищ, тем дольше фабрика живёт при дефиците мощности.</div>
+                        <div className="inside-foot">Склад ещё и батарея. Склады не консервируются за долг — товар всегда можно забрать и продать.</div>
                     </>
                 )}
 
                 {r && (
                     <>
                         <div className="inside-status">
-                            <span>{running ? '⚙️ Производство идёт' : outTotal > 0 ? '📤 Продукция ждёт вывоза' : '⏸ Ожидание сырья'}</span>
+                            <span>
+                                {b.mothballed ? '🔒 Законсервировано'
+                                    : running ? '⚙️ Производство идёт'
+                                        : outTotal > 0 ? '📤 Продукция ждёт вывоза'
+                                            : '⏸ Ожидание сырья'}
+                            </span>
                             <span className="inside-mods">
                                 {speedOf(b) > 1 ? '⚡×1.5 ' : ''}{yieldBonus(b) > 0 ? '💎+' + yieldBonus(b) + ' ' : ''}
-                                цикл {(effMs / 1000).toFixed(1)}с · ⚡{fmtW(draw)}
+                                цикл {(effMs / 1000).toFixed(1)}с · ⚡{b.mothballed ? '0 Вт' : fmtW(draw)}
                             </span>
                         </div>
                         <div className="bar"><div className="bar-fill energy" style={{ width: progress * 100 + '%' }} /></div>
@@ -275,7 +330,9 @@ export function BuildingModal() {
                                 );
                             })}
                         </div>
-                        <div className="inside-foot">Лента спиной к зданию забирает продукцию · лента в здание кладёт сырьё · Esc — выйти</div>
+                        <div className="inside-foot">
+                            Мощность берётся только пока идёт цикл · лента спиной к зданию забирает продукцию · Esc — выйти
+                        </div>
                     </>
                 )}
             </div>

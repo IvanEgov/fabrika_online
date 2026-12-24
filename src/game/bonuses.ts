@@ -14,6 +14,7 @@ export interface Bonuses {
     income: number; upkeep: number; buildDiscount: number; expandDiscount: number;
     maxRadius: number; tunnelRange: number; slotCap: number; spread: number;
     xp: number; questReward: number; towerSpeed: number; hitMs: number;
+    mothballed: number;
 }
 
 const FURNACE_FAMILY: BuildingType[] = ['furnace', 'megafurnace', 'charcoal_kiln', 'bakery'];
@@ -33,9 +34,11 @@ export function computeBonuses(buildings: Building[], techs: TechId[], skills: S
     let science = 0;
     let aProd = 0, aBelt = 0, aRobot = 0, aSell = 0, aSupply = 0, aDraw = 0, aRobotMax = 0, aIncome = 0;
     let upkeep = 0;
+    let mothballed = 0;
 
     for (const b of buildings) {
         if (!isBuilt(b)) continue;
+        if (b.mothballed) { mothballed++; continue; }
         upkeep += upkeepOf(b.type);
         const sc = SCIENCE[b.type];
         if (sc) science += sc;
@@ -79,6 +82,7 @@ export function computeBonuses(buildings: Building[], techs: TechId[], skills: S
         questReward: 1 + (skills.quest_reward ?? 0) * 0.1,
         towerSpeed: 1 + (skills.defense ?? 0) * 0.08 + (skills.alertness ?? 0) * 0.06,
         hitMs: Math.max(180, 480 * (1 - (skills.mining_speed ?? 0) * 0.06)),
+        mothballed,
     };
 }
 
@@ -95,9 +99,9 @@ export function buildingRole(type: BuildingType): string {
 
 export function roleSummary(type: BuildingType, slotCap: number): string {
     const r = RENEWABLE_GENERATORS[type];
-    if (r) return '⚡ +' + fmtW(r.watts) + ' · без топлива';
+    if (r) return '⚡+' + fmtW(r.watts) + ' · без топлива';
     const f = FUEL_GENERATORS[type];
-    if (f) return '⚡ +' + fmtW(f.watts) + ' · ' + f.amount + ITEMS[f.fuel].icon + '/' + (f.intervalMs / 1000) + 'с';
+    if (f) return '⚡+' + fmtW(f.watts) + ' · ' + f.amount + ITEMS[f.fuel].icon + '/' + (f.intervalMs / 1000) + 'с';
     const sc = SCIENCE[type];
     if (sc) return '🔬 исследования +' + Math.round(sc * 100) + '%';
     const st = STORAGE[type];

@@ -1,0 +1,315 @@
+/* Placement HUD - floating control strip shown while a tool is armed.
+   ASCII-only source so no editor encoding can break the CSS parser. */
+
+.place-hud {
+    position: absolute;
+    bottom: 92px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 46;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+    animation: place-in 0.2s cubic-bezier(0.2, 0.9, 0.25, 1.05);
+}
+
+@keyframes place-in {
+    from {
+        transform: translate(-50%, 14px);
+        opacity: 0;
+    }
+
+    to {
+        transform: translate(-50%, 0);
+        opacity: 1;
+    }
+}
+
+.place-hud > * {
+    pointer-events: auto;
+}
+
+body.is-mobile .place-hud {
+    display: none;
+}
+
+.place-card {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+    padding: 10px 12px 10px 14px;
+    border-radius: 14px;
+    border: 1px solid #ffd700;
+    background: radial-gradient(420px 180px at 8% -40%, rgba(255, 215, 0, 0.16), transparent 70%), linear-gradient(150deg, rgba(38, 30, 12, 0.96), rgba(10, 15, 28, 0.97));
+    box-shadow: 0 0 36px rgba(255, 215, 0, 0.22), 0 14px 36px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    max-width: min(660px, 92vw);
+}
+
+    .place-card.short {
+        border-color: #ff8a8a;
+        box-shadow: 0 0 36px rgba(255, 138, 138, 0.26), 0 14px 36px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+
+.place-ico {
+    flex: none;
+    align-self: center;
+    font-size: 28px;
+    line-height: 1;
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.75));
+    animation: place-bob 1.7s ease-in-out infinite;
+}
+
+@keyframes place-bob {
+    0%, 100% {
+        transform: translateY(0) rotate(-2deg);
+    }
+
+    50% {
+        transform: translateY(-4px) rotate(2deg);
+    }
+}
+
+.place-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    justify-content: center;
+}
+
+.place-name {
+    font-size: 14.5px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    color: #ffd700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.place-card.short .place-name {
+    color: #ffb3b3;
+}
+
+.place-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: #cfd9e8;
+}
+
+    .place-meta .cost {
+        font-weight: 800;
+        color: #ffd700;
+    }
+
+        .place-meta .cost.no {
+            color: #ff8a8a;
+        }
+
+    .place-meta .size {
+        color: #9fb0c6;
+    }
+
+    .place-meta .watt {
+        color: #f6ad55;
+        font-weight: 700;
+    }
+
+    .place-meta .sep {
+        color: #35455f;
+    }
+
+.place-mats {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.place-mat {
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 11px;
+    border: 1px solid;
+    white-space: nowrap;
+}
+
+    .place-mat.ok {
+        color: #b6f5d5;
+        border-color: rgba(126, 240, 178, 0.5);
+        background: rgba(126, 240, 178, 0.12);
+    }
+
+    .place-mat.no {
+        color: #ffc9c9;
+        border-color: rgba(255, 138, 138, 0.55);
+        background: rgba(255, 138, 138, 0.14);
+    }
+
+.place-hint {
+    font-size: 10.5px;
+    color: #7b8ca3;
+    line-height: 1.35;
+}
+
+    .place-hint b {
+        color: #9ff5ec;
+        font-weight: 700;
+    }
+
+.place-rotate {
+    flex: none;
+    align-self: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 19px;
+    font-weight: 800;
+    color: #04121f;
+    background: linear-gradient(135deg, #1f6f68, #4fd1c5);
+    border: 1px solid #7ef0b2;
+    box-shadow: 0 4px 14px rgba(79, 209, 197, 0.3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    transition: filter 0.15s, transform 0.1s;
+}
+
+    .place-rotate em {
+        font-style: normal;
+        font-size: 8px;
+        letter-spacing: 1.2px;
+        opacity: 0.7;
+    }
+
+    .place-rotate:hover {
+        filter: brightness(1.18);
+    }
+
+    .place-rotate:active {
+        transform: scale(0.92);
+    }
+
+.place-cancel {
+    flex: none;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 10px 18px;
+    border-radius: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    color: #fff;
+    background: linear-gradient(135deg, #7b2d2d, #c53030);
+    border: 1px solid #ff8a8a;
+    box-shadow: 0 4px 16px rgba(197, 48, 48, 0.36);
+    transition: filter 0.15s, transform 0.1s;
+}
+
+    .place-cancel em {
+        font-style: normal;
+        font-size: 8px;
+        letter-spacing: 1.2px;
+        opacity: 0.72;
+        font-weight: 700;
+    }
+
+    .place-cancel:hover {
+        filter: brightness(1.22);
+    }
+
+    .place-cancel:active {
+        transform: scale(0.95);
+    }
+
+.place-note {
+    font-size: 10px;
+    color: #9fb0c6;
+    padding: 4px 11px;
+    border-radius: 9px;
+    background: rgba(10, 15, 28, 0.88);
+    border: 1px solid rgba(53, 69, 95, 0.75);
+    white-space: nowrap;
+}
+
+    .place-note.warn {
+        color: #ffd9b0;
+        border-color: rgba(246, 173, 85, 0.5);
+        background: rgba(60, 38, 12, 0.9);
+        font-weight: 700;
+    }
+
+/* While placing, side panels step back so the map stays readable. */
+body.is-placing .hud-card,
+body.is-placing .quest-card {
+    opacity: 0.22;
+    transition: opacity 0.18s ease;
+}
+
+    body.is-placing .hud-card:hover,
+    body.is-placing .quest-card:hover {
+        opacity: 1;
+    }
+
+body.is-placing .shop-fab,
+body.is-placing .ver-fab,
+body.is-placing .audit-fab,
+body.is-placing .acc-fab,
+body.is-placing .grid-fab {
+    opacity: 0.28;
+    transition: opacity 0.18s ease;
+}
+
+    body.is-placing .shop-fab:hover,
+    body.is-placing .ver-fab:hover,
+    body.is-placing .audit-fab:hover,
+    body.is-placing .acc-fab:hover,
+    body.is-placing .grid-fab:hover {
+        opacity: 1;
+    }
+
+@media (max-width: 1100px) {
+    .place-card {
+        gap: 9px;
+        padding: 9px 10px;
+    }
+
+    .place-ico {
+        font-size: 24px;
+    }
+
+    .place-name {
+        font-size: 13px;
+    }
+
+    .place-cancel {
+        padding: 9px 13px;
+        font-size: 12.5px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .place-hud {
+        animation: none;
+    }
+
+    .place-ico {
+        animation: none;
+    }
+}

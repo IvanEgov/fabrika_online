@@ -1,7 +1,7 @@
-import type { Building, BuildingType, ItemType } from './types';
+import type { Building, BuildingType, ItemType, Recipe } from './types';
 import {
     BASE_SUPPLY_W, BASE_BATTERY_WH, RENEWABLE_GENERATORS, FUEL_GENERATORS,
-    RECIPES, POWER_DRAW, STORAGE, STANDBY_FACTOR,
+    RECIPES, POWER_DRAW, STORAGE, BUFFER_CAP,
 } from './config';
 import { isBuilt } from './buildings';
 import { BUILDING_CATEGORY_MAP } from './buildingCategories';
@@ -21,6 +21,8 @@ export interface Grid {
     brownout: boolean;
 }
 
+export const STANDBY_FACTOR = 0;
+
 export function wattsOf(type: BuildingType): number {
     const r = RENEWABLE_GENERATORS[type];
     if (r) return r.watts;
@@ -35,10 +37,33 @@ export function drawOf(type: BuildingType, boosts: (string | null)[]): number {
     return Math.round(base * eff);
 }
 
+function inputsReady(b: Building, r: Recipe): boolean {
+    for (const k of Object.keys(r.in) as ItemType[]) {
+        if ((b.input[k] ?? 0) < (r.in[k] ?? 0)) return false;
+    }
+    return true;
+}
+
+function outputBlocked(b: Building, r: Recipe): boolean {
+    for (const k of Object.keys(r.out) as ItemType[]) {
+        if ((b.output[k] ?? 0) >= BUFFER_CAP) return true;
+    }
+    return false;
+}
+
+/** Законсервированное или простаивающее здание не потребляет ничего. */
+export function isWorking(b: Building): boolean {
+    if (b.mothballed) return false;
+    const r = RECIPES[b.type];
+    if (!r) return true;
+    if (b.cycleStartedAt !== null) return true;
+    return inputsReady(b, r) && !outputBlocked(b, r);
+}
+
 export function batteryCap(buildings: Building[], mods: PowerMods): number {
     let cap = BASE_BATTERY_WH + mods.batteryBonus;
     for (const b of buildings) {
-        if (!isBuilt(b)) continue;
+        if (!isBuilt(b) || b.mothballed) continue;
         const s = STORAGE[b.type];
         if (s) cap += s.battery;
     }
@@ -54,7 +79,7 @@ export function fuelReady(b: Building, now: number): boolean {
 export function supplyOf(buildings: Building[], mods: PowerMods, now: number): number {
     let w = BASE_SUPPLY_W;
     for (const b of buildings) {
-        if (!isBuilt(b)) continue;
+        if (!isBuilt(b) || b.mothballed) continue;
         const r = RENEWABLE_GENERATORS[b.type];
         if (r) { w += r.watts; continue; }
         const f = FUEL_GENERATORS[b.type];
@@ -65,17 +90,13 @@ export function supplyOf(buildings: Building[], mods: PowerMods, now: number): n
 
 const PRIORITY: Record<string, number> = { extract: 0, production: 1, science: 2, defense: 3 };
 
-/**
- * Распределяет мощность: сначала добыча, затем цеха, затем наука.
- * Дефицит покрывается батареей; когда она пуста — часть зданий отключается.
- */
 export function resolveGrid(
     buildings: Building[],
     mods: PowerMods,
     chargeWh: number,
     dtSec: number,
     now: number,
-    wants: Set<string>,
+    wants?: Set<string>,
 ): Grid {
     const cap = batteryCap(buildings, mods);
     const supply = supplyOf(buildings, mods, now);
@@ -84,11 +105,12 @@ export function resolveGrid(
     const consumers = buildings
         .filter((b) => isBuilt(b) && drawOf(b.type, b.boosts) > 0)
         .map((b) => {
+            const allowed = wants ? wants.has(b.id) : true;
+            const active = allowed && isWorking(b);
             const full = drawOf(b.type, b.boosts) * mods.drawMul;
-            const active = wants.has(b.id);
             return {
                 id: b.id,
-                draw: Math.round(active ? full : full * STANDBY_FACTOR),
+                draw: active ? Math.round(full) : 0,
                 active,
                 prio: PRIORITY[BUILDING_CATEGORY_MAP[b.type]] ?? 4,
             };
@@ -106,7 +128,7 @@ export function resolveGrid(
     }
 
     const fromBattery = dt > 0 ? (chargeWh * 3600) / dt : 0;
-    let budget = supply + fromBattery;
+    const budget = supply + fromBattery;
     let used = 0;
     for (const c of consumers) {
         if (c.draw <= budget - used) {
@@ -114,8 +136,8 @@ export function resolveGrid(
             used += c.draw;
         }
     }
-    const deficit = used - supply;
-    const charge = Math.max(0, chargeWh - (Math.max(0, deficit) * dt) / 3600);
+    const deficit = Math.max(0, used - supply);
+    const charge = Math.max(0, chargeWh - (deficit * dt) / 3600);
     const brownout = consumers.some((c) => c.active && !powered.has(c.id));
     return { supply, demand, powered, charge: round1(charge), cap, brownout };
 }

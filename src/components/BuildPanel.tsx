@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../state/store';
-import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, TUNNEL } from '../game/config';
+import { BUILDINGS, RECIPES, ROBOTS, BELT, SPLITTER, TUNNEL, ITEMS } from '../game/config';
 import { recipeText, robotPrice } from '../game/economy';
 import { isStorage, slotCount, storedTotal } from '../game/storage';
 import { computeBonuses } from '../game/bonuses';
@@ -51,6 +51,10 @@ export function BuildPanel() {
     const buyRobot = useGameStore((s) => s.buyRobot);
     const setTechOpen = useGameStore((s) => s.setTechOpen);
 
+    useEffect(() => {
+        if (tool) setCollapsed(true);
+    }, [tool]);
+
     const bon = computeBonuses(buildings, techs, skills, Date.now());
     const stored = storedTotal(buildings);
     const have = (it: ItemType) => (inventory[it] ?? 0) + (stored[it] ?? 0);
@@ -77,7 +81,7 @@ export function BuildPanel() {
     return (
         <div className={'build-panel-wrap' + (collapsed ? ' collapsed' : '')}>
             <button className="build-toggle" onClick={() => { unlockAudio(); setCollapsed(!collapsed); sfx.rotate(); }}>
-                {collapsed ? '▲ Стройка' : '▼ Скрыть'}
+                {collapsed ? (tool ? '▲ Стройка · идёт размещение' : '▲ Стройка') : '▼ Скрыть'}
             </button>
 
             <div className="build-categories">
@@ -88,7 +92,7 @@ export function BuildPanel() {
                             className={'build-cat-btn' + (tab === c.id ? ' active' : '')}
                             style={tab === c.id ? { borderColor: c.color } : undefined}
                             title={c.name}
-                            onClick={() => { unlockAudio(); setTab(c.id); sfx.rotate(); }}>
+                            onClick={() => { unlockAudio(); setTab(c.id); setCollapsed(false); sfx.rotate(); }}>
                             {c.icon}
                             {count > 0 && <span className="build-cat-count">{count}</span>}
                         </button>
@@ -120,7 +124,7 @@ export function BuildPanel() {
                             onClick={() => pickFlow('splitter')}>
                             <div className="build-name">🔀 Тройник</div>
                             <div className="build-meta">
-                                {level < SPLITTER.unlockLevel ? 'ур. ' + SPLITTER.unlockLevel : SPLITTER.price + '💰 · 3 выхода'}
+                                {level < SPLITTER.unlockLevel ? 'ур. ' + SPLITTER.unlockLevel : SPLITTER.price + '💰 · ставится на ленту'}
                             </div>
                         </button>
 
@@ -150,7 +154,7 @@ export function BuildPanel() {
                                 ? tunnelDraft
                                     ? 'Вход отмечен — кликни конец тоннеля по прямой в пределах ' + bon.tunnelRange + ' клеток.'
                                     : 'Кликни вход, затем выход: по прямой до ' + bon.tunnelRange + ' клеток, под землёй.'
-                                : 'Лента берёт груз со спины и везёт вперёд. Тройник делит поток на 3 стороны с фильтрами. Тоннель проходит под постройками.'}
+                                : 'Тройник можно поставить прямо на готовую ленту — она заменится, направление сохранится. Тоннель проходит под постройками.'}
                             {' '}Проложено: {Object.keys(belts).length} лент · {Object.keys(splitters).length} тройников · {Object.keys(tunnels).length} тоннелей
                         </div>
                     </>
@@ -179,7 +183,7 @@ export function BuildPanel() {
                             <div className="build-meta">скоро · защита от рейдов</div>
                         </button>
                         <div className="tun-hint">
-                            Лимит роботов: {ROBOTS.breaker.max + bon.robotMax} разрушителей и {ROBOTS.hauler.max + bon.robotMax} носильщиков.
+                            Лимит: {ROBOTS.breaker.max + bon.robotMax} разрушителей и {ROBOTS.hauler.max + bon.robotMax} носильщиков.
                             Поднимается Казармами, Логистикой, Робототехникой и навыками.
                         </div>
                     </>
@@ -198,7 +202,7 @@ export function BuildPanel() {
                     const ec = extraCost(t);
                     const short = have('frame') < ec.frame || have('glue') < ec.glue || have('tools') < ec.tools;
                     const lockText = techLocked && gate ? '🔬 ' + TECH_BY_ID[gate].name : 'ур. ' + cfg.unlockLevel;
-                    const outIcons = r ? (Object.keys(r.out) as ItemType[]).map((k) => ITEMS_ICON(k)).join('') : '';
+                    const outIcons = r ? (Object.keys(r.out) as ItemType[]).map((k) => ITEMS[k].icon).join('') : '';
                     return (
                         <button key={t}
                             className={'build-btn' + (active ? ' active' : '') + (locked ? ' locked' : '') + (isStorage(t) ? ' store' : '')}
@@ -230,21 +234,7 @@ export function BuildPanel() {
                         </button>
                     );
                 })}
-
-                {tool?.kind === 'build' && <div className="build-hint">ЛКМ — поставить · ПКМ или Esc — отмена</div>}
             </div>
         </div>
     );
 }
-
-function ITEMS_ICON(k: ItemType): string {
-    return ITEM_ICONS[k] ?? '📦';
-}
-
-const ITEM_ICONS: Partial<Record<ItemType, string>> = {
-    wood: '🌲', stone: '🪨', iron: '⛏️', food: '🍎', water: '💧', animal: '🐇',
-    coal: '⚫', oil: '🛢️', uranium: '☢️', plank: '🟫', brick: '🧱', acid: '⚗️',
-    glass: '🔷', fertilizer: '🌿', glue: '🩹', frame: '🔲', ingot: '🔩', steel: '🏗️',
-    tools: '🛠️', plastic: '🧴', circuit: '💠', chip: '💾', nanite: '🔮', car: '🚗',
-    plane: '✈️', ammo: '🎯',
-};

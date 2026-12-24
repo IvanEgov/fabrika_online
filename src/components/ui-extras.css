@@ -78,6 +78,63 @@
     line-height: 1.4;
 }
 
+.research-live {
+    margin-top: 7px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: linear-gradient(150deg, rgba(85, 60, 154, 0.32), rgba(16, 25, 42, 0.85));
+    border: 1px solid #b794f4;
+    box-shadow: 0 0 18px rgba(183, 148, 244, 0.18) inset;
+}
+
+.research-live-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 5px;
+}
+
+.research-live-ico {
+    font-size: 17px;
+    line-height: 1;
+}
+
+.research-live-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 800;
+    color: #e6dcff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.research-live-time {
+    flex: none;
+    font-size: 12px;
+    font-weight: 800;
+    color: #b794f4;
+    font-variant-numeric: tabular-nums;
+}
+
+.research-live-sub {
+    font-size: 9.5px;
+    color: #8f7fb8;
+    margin-top: 4px;
+}
+
+.research-idle {
+    margin-top: 7px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 10.5px;
+    color: #5a6b82;
+    line-height: 1.4;
+    background: rgba(16, 25, 42, 0.7);
+    border: 1px dashed #35455f;
+}
+
 .name-row {
     display: flex;
     align-items: center;
@@ -159,4 +216,5 @@
     background: rgba(183, 148, 244, 0.12);
     border: 1px solid rgba(183, 148, 244, 0.45);
     color: #d9ccff;
+    max-width: 340px;
 }
